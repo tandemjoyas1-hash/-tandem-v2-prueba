@@ -8049,7 +8049,7 @@ async function pfQuitarConcepto(cid) {
 window.pfQuitarConcepto = pfQuitarConcepto;
 
 // ============================================================
-// NUEVO (28/11/2026): SUELDOS (privado). Solo ADMIN y pidiendo el PIN cada vez que se entra.
+// NUEVO (28/11/2026): SUELDOS (privado). Solo ADMIN, con un PIN propio de Sueldos cada vez que se entra.
 // La base de datos decide quién ve qué: Mauricio ve todo; Laureano solo la gente que paga él.
 // Datos: tandem.sueldos_personas y tandem.sueldos_pagos (sin auditoría a propósito).
 // ============================================================
@@ -8077,55 +8077,59 @@ const sdValor = id => { const e = document.getElementById(id); const t = e ? e.v
 
 function sdCerrar(aviso) {
   const abierta = !!document.getElementById('sd-privado');
+  if (_sd) sb.rpc('sueldos_cerrar').then(() => {}, () => {});
   _sd = null;
   clearTimeout(_sdReloj);
   if (abierta) app.innerHTML = pintarUsuarioActual() + `<div class="card"><p>${aviso || '🔒 Sueldos se cerró. Volvé a entrar desde el menú.'}</p></div>`;
 }
 function sdTocar() {
+  if (!_sd) return;
   clearTimeout(_sdReloj);
   _sdReloj = setTimeout(() => sdCerrar(), SD_MINUTOS_ABIERTO * 60 * 1000);
+  // Mantiene abierta la llave en la base mientras se usa (como mucho una vez cada 30 segundos).
+  if (Date.now() - (_sd.tocado || 0) > 30000) { _sd.tocado = Date.now(); sb.rpc('sueldos_tocar').then(() => {}, () => {}); }
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && _sd) sdCerrar(); });
 ['click', 'input'].forEach(ev => document.addEventListener(ev, () => { if (_sd && document.getElementById('sd-privado')) sdTocar(); }));
 
-function pantallaSueldos() {
+// PIN propio de Sueldos (4 números), distinto del PIN de entrada. Se verifica en la base.
+async function pantallaSueldos() {
   if (!usuarioActual || usuarioActual.rol !== 'ADMIN') return;
-  _sd = null;
+  if (_sd) sdCerrar();
   render(`
     ${pintarUsuarioActual()}
-    <div class="card" id="sd-privado">
-      <h2>🔒 Sueldos</h2>
-      <label>Tu PIN</label>
-      <input type="password" inputmode="numeric" maxlength="6" id="sd-pin" autocomplete="off" onkeydown="if(event.key==='Enter') sdVerificarPin()">
-      <button type="button" class="btn btn-verde" onclick="sdVerificarPin()">Entrar</button>
-      <div id="sd-msg"></div>
-    </div>`);
+    <div class="card" id="sd-privado"><h2>🔒 Sueldos</h2><div id="sd-entrada">Cargando...</div></div>`);
+  const caja = document.getElementById('sd-entrada');
+  const { data, error } = await sb.rpc('sueldos_estado');
+  if (!caja.isConnected) return;
+  if (error) { caja.innerHTML = `<div class="msg msg-error">${esc(error.message)}</div>`; return; }
+  if (!data || data.usuario_id !== usuarioActual.id) { caja.innerHTML = '<div class="msg msg-error">Tocá "Cambiar", entrá de nuevo con tu usuario y volvé a Sueldos.</div>'; return; }
+  const nuevo = !data.tiene_pin;
+  const campo = (id, texto) => `<label>${texto}</label><input type="password" inputmode="numeric" maxlength="4" id="${id}" autocomplete="new-password" onkeydown="if(event.key==='Enter') sdEntrar(${nuevo})">`;
+  caja.innerHTML = `
+    ${nuevo ? '<div class="msg">Primera vez: creá tu PIN de Sueldos (4 números). Es solo tuyo.</div>' : ''}
+    ${campo('sd-pin', nuevo ? 'PIN nuevo de Sueldos' : 'PIN de Sueldos')}
+    ${nuevo ? campo('sd-pin2', 'Repetilo') : ''}
+    <button type="button" class="btn btn-verde" onclick="sdEntrar(${nuevo})">${nuevo ? 'Crear y entrar' : 'Entrar'}</button>
+    <div id="sd-msg"></div>`;
   document.getElementById('sd-pin').focus();
 }
 window.pantallaSueldos = pantallaSueldos;
 
-async function sdVerificarPin() {
+async function sdEntrar(nuevo) {
   const pin = document.getElementById('sd-pin').value.trim();
   const msg = document.getElementById('sd-msg');
-  if (!/^\d{2,6}$/.test(pin)) { msg.innerHTML = '<div class="msg msg-error">Escribí tu PIN.</div>'; return; }
+  if (!/^\d{4}$/.test(pin)) { msg.innerHTML = '<div class="msg msg-error">El PIN son 4 números.</div>'; return; }
+  if (nuevo && pin !== document.getElementById('sd-pin2').value.trim()) { msg.innerHTML = '<div class="msg msg-error">Los dos PIN no coinciden.</div>'; return; }
   msg.innerHTML = '<p>Verificando...</p>';
-  let resp, cuerpo;
-  try {
-    resp = await fetch(SUPABASE_FUNCIONES_URL + '/login-pin', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ usuario_id: usuarioActual.id, pin: pin })
-    });
-    cuerpo = await resp.json();
-  } catch (e) { msg.innerHTML = '<div class="msg msg-error">No se pudo conectar. Probá de nuevo.</div>'; return; }
-  if (!resp.ok) { msg.innerHTML = `<div class="msg msg-error">${esc(cuerpo.error || 'PIN incorrecto.')}</div>`; return; }
-  // La sesión queda a nombre de quien puso el PIN (la base filtra por esa sesión).
-  const { error } = await sb.auth.setSession({ access_token: cuerpo.access_token, refresh_token: cuerpo.refresh_token });
-  if (error) { msg.innerHTML = `<div class="msg msg-error">${esc(error.message)}</div>`; return; }
-  _sd = { vista: 'SEMANA', viernes: sdViernesActual(), mes: sdMesAPagar(), mesResumen: fechaHoyISO().slice(0, 7) < '2026-12' ? '2026-12' : fechaHoyISO().slice(0, 7), personas: [], pagos: [] };
+  const { data, error } = await sb.rpc('sueldos_abrir', { p_pin: pin });
+  if (!msg.isConnected) return;
+  if (error || data !== 'OK') { msg.innerHTML = `<div class="msg msg-error">${esc(error ? error.message : data)}</div>`; document.getElementById('sd-pin').value = ''; return; }
+  _sd = { vista: 'SEMANA', viernes: sdViernesActual(), mes: sdMesAPagar(), mesResumen: fechaHoyISO().slice(0, 7) < '2026-12' ? '2026-12' : fechaHoyISO().slice(0, 7), personas: [], pagos: [], tocado: Date.now() };
   sdTocar();
   sdCargar();
 }
-window.sdVerificarPin = sdVerificarPin;
+window.sdEntrar = sdEntrar;
 
 async function sdCargar() {
   if (!_sd) return;
@@ -8143,6 +8147,7 @@ async function sdCargar() {
   ]);
   if (_sd !== estado || !document.getElementById('sd-privado')) return;
   if (rp.error || rg.error) { caja.innerHTML = `<h2>🔒 Sueldos</h2><div class="msg msg-error">${esc((rp.error || rg.error).message)}</div>`; return; }
+  if (!rp.data || !rp.data.length) { sdCerrar(); return; } // la llave venció en la base
   estado.personas = rp.data || [];
   estado.pagos = rg.data || [];
   sdPintar();
