@@ -8058,6 +8058,8 @@ const SD_PRIMER_VIERNES = '2026-12-04';
 const SD_PRIMER_MES = '2026-11'; // el pago del 9/10 de diciembre es el sueldo de noviembre
 const SD_CONCEPTOS = { SUELDO: 'Sueldo', ADELANTO: 'Adelanto', EXTRA: 'Extra', AGUINALDO: 'Aguinaldo', VACACIONES: 'Vacaciones' };
 const SD_MINUTOS_ABIERTO = 3;
+const SD_CUENTAS = { EFECTIVO: 'Efectivo', SANTANDER: 'Banco Santander', MP_MAURICIO: 'Mercado Pago Mauricio', MP_LAUREANO: 'Mercado Pago Laureano', UALA: 'Ualá' };
+const sdOpcionesCuenta = sel => '<option value="">— Cuenta —</option>' + Object.keys(SD_CUENTAS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${SD_CUENTAS[k]}</option>`).join('');
 let _sd = null;      // estado de la pantalla; null = cerrada
 let _sdReloj = null;
 
@@ -8125,7 +8127,7 @@ async function sdEntrar(nuevo) {
   const { data, error } = await sb.rpc('sueldos_abrir', { p_pin: pin });
   if (!msg.isConnected) return;
   if (error || data !== 'OK') { msg.innerHTML = `<div class="msg msg-error">${esc(error ? error.message : data)}</div>`; document.getElementById('sd-pin').value = ''; return; }
-  _sd = { vista: 'SEMANA', viernes: sdViernesActual(), mes: sdMesAPagar(), mesResumen: fechaHoyISO().slice(0, 7) < '2026-12' ? '2026-12' : fechaHoyISO().slice(0, 7), personas: [], pagos: [], tocado: Date.now() };
+  _sd = { vista: 'SEMANA', viernes: sdViernesActual(), mes: sdMesAPagar(), mesResumen: fechaHoyISO().slice(0, 7) < '2026-12' ? '2026-12' : fechaHoyISO().slice(0, 7), personas: [], pagos: [], borrador: {}, tocado: Date.now() };
   sdTocar();
   sdCargar();
 }
@@ -8196,101 +8198,150 @@ function sdPintar() {
     ${_sd.vista === 'RESUMEN' ? sdHtmlResumen() : sdHtmlLista()}`;
 }
 
+// Planilla del viernes (o del mes): todos juntos, se escriben las horas y calcula solo.
+// Lo escrito y no guardado queda en _sd.borrador para que no se pierda al ir marcando pagados.
+const sdClave = pid => (_sd.vista === 'SEMANA' ? _sd.viernes : _sd.mes) + ':' + pid;
+const sdBorrador = pid => _sd.borrador[sdClave(pid)] || (_sd.borrador[sdClave(pid)] = {});
+const sdAdelantos = pid => _sd.pagos.filter(g => g.persona_id === pid && g.concepto === 'ADELANTO').reduce((a, g) => a + Number(g.monto), 0);
+function sdSugerido(p, horas) {
+  if (p.valor_hora == null || horas === '' || horas == null || isNaN(Number(String(horas).replace(',', '.')))) return null;
+  return Math.max(0, Math.round(Number(String(horas).replace(',', '.')) * p.valor_hora - sdAdelantos(p.id)));
+}
+function sdMontoFila(p) {
+  const b = sdBorrador(p.id);
+  if (b.monto !== undefined && b.monto !== '') return Number(String(b.monto).replace(',', '.')) || 0;
+  return sdSugerido(p, b.horas) || 0;
+}
+function sdGenteVista() { const f = _sd.vista === 'SEMANA' ? 'SEMANAL' : 'MENSUAL'; return _sd.personas.filter(p => p.frecuencia === f); }
+const sdPagado = pid => _sd.pagos.some(g => g.persona_id === pid && g.concepto === 'SUELDO');
+function sdActualizarTotal() {
+  const e = document.getElementById('sd-juntar');
+  if (e) e.textContent = sdPlata(sdGenteVista().filter(p => !sdPagado(p.id)).reduce((a, p) => a + sdMontoFila(p), 0));
+}
+function sdEscribir(pid, campo, valor) {
+  const p = _sd.personas.find(x => x.id === pid);
+  const b = sdBorrador(pid);
+  b[campo] = valor;
+  if (campo === 'horas') {
+    delete b.monto; // al cambiar las horas se vuelve a calcular
+    const s = sdSugerido(p, valor);
+    const m = document.getElementById('sd-m-' + pid);
+    if (p.valor_hora != null) m.value = s == null ? '' : s;
+  }
+  sdActualizarTotal();
+}
+window.sdEscribir = sdEscribir;
+
 function sdHtmlLista() {
-  const frec = _sd.vista === 'SEMANA' ? 'SEMANAL' : 'MENSUAL';
-  const gente = _sd.personas.filter(p => p.frecuencia === frec);
+  const gente = sdGenteVista();
   if (!gente.length) return '<div class="vacio">No hay personas para mostrar.</div>';
-  const faltan = gente.filter(p => !_sd.pagos.some(g => g.persona_id === p.id && g.concepto === 'SUELDO'));
-  const total = _sd.pagos.filter(g => gente.some(p => p.id === g.persona_id)).reduce((a, g) => a + Number(g.monto), 0);
+  const faltan = gente.filter(p => !sdPagado(p.id));
+  const pagosVista = _sd.pagos.filter(g => gente.some(p => p.id === g.persona_id));
+  const total = pagosVista.reduce((a, g) => a + Number(g.monto), 0);
   const aviso = faltan.length
-    ? `<div style="border-radius:10px; padding:10px; margin:10px 0; background:#fff4e0; color:#a05a1f;"><b>🟠 Faltan pagar (${faltan.length}):</b> ${faltan.map(p => esc(p.nombre)).join(' · ')}</div>`
+    ? `<div style="border-radius:10px; padding:10px; margin:10px 0; background:#fff4e0; color:#a05a1f;"><b>🟠 Faltan pagar (${faltan.length}):</b> ${faltan.map(p => esc(p.nombre)).join(' · ')}<div style="font-size:18px; margin-top:6px;">💵 Total a juntar: <b id="sd-juntar">${sdPlata(faltan.reduce((a, p) => a + sdMontoFila(p), 0))}</b></div></div>`
     : '<div class="msg msg-ok">✅ Todos pagados.</div>';
-  return aviso + gente.map(p => {
+  const filas = gente.map(p => {
     const pagos = _sd.pagos.filter(g => g.persona_id === p.id);
-    const listo = pagos.some(g => g.concepto === 'SUELDO');
+    const listo = sdPagado(p.id);
+    const b = sdBorrador(p.id);
+    const ad = sdAdelantos(p.id);
+    const sug = sdSugerido(p, b.horas);
+    const monto = b.monto !== undefined ? b.monto : (sug == null ? '' : sug);
     return `
       <div style="border:1px solid #e5dfd3; border-radius:10px; padding:10px; margin-bottom:8px; background:${listo ? '#eef7e8' : '#fff'};">
         <div style="display:flex; justify-content:space-between;"><b>${esc(p.nombre)}</b><span style="font-size:12px;">${listo ? '✅ Pagado' : '⏳ Pendiente'}</span></div>
         ${pagos.map(g => `<div style="font-size:14px; margin-top:4px; display:flex; justify-content:space-between; gap:8px; align-items:center;">
-          <span>${SD_CONCEPTOS[g.concepto]}: <b>${sdPlata(g.monto)}</b>${g.horas != null ? ' · ' + sdNum(g.horas) + ' hs' : ''}${g.medio ? ' · ' + (g.medio === 'EFECTIVO' ? 'efectivo' : 'transferencia') : ''} · ${esc(fechaCortaAR(g.fecha_pago))}${g.nota ? ' · 📝 ' + esc(g.nota) : ''}</span>
+          <span>${SD_CONCEPTOS[g.concepto]}: <b>${sdPlata(g.monto)}</b>${g.horas != null ? ' · ' + sdNum(g.horas) + ' hs' : ''}${g.medio ? ' · ' + esc(SD_CUENTAS[g.medio] || g.medio) : ''} · ${esc(fechaCortaAR(g.fecha_pago))}${g.nota ? ' · 📝 ' + esc(g.nota) : ''}</span>
           <button type="button" class="btn btn-outline" style="margin:0; width:auto; font-size:12px;" onclick="sdBorrar(${g.id})">🗑️</button></div>`).join('')}
+        ${listo ? '' : `
+          <div style="display:flex; gap:8px; margin-top:6px;">
+            <div style="flex:1; min-width:0;"><label>Horas</label><input type="number" id="sd-h-${p.id}" inputmode="decimal" step="0.5" min="0" value="${esc(b.horas == null ? '' : b.horas)}" oninput="sdEscribir(${p.id},'horas',this.value)"></div>
+            <div style="flex:1.4; min-width:0;"><label>A pagar $</label><input type="number" id="sd-m-${p.id}" inputmode="decimal" min="0" value="${esc(monto)}" oninput="sdEscribir(${p.id},'monto',this.value)"></div>
+          </div>
+          <div class="sub">${p.valor_hora == null ? 'Falta el valor hora (⚙️), o escribí el monto.' : 'Hora: ' + sdPlata(p.valor_hora)}${ad ? ' · descuenta adelantos ' + sdPlata(ad) : ''}</div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <select id="sd-c-${p.id}" style="flex:1.4; margin:0;" onchange="sdEscribir(${p.id},'cuenta',this.value)">${sdOpcionesCuenta(b.cuenta)}</select>
+            <button type="button" class="btn btn-verde" id="sd-ok-${p.id}" style="flex:1; margin:0;" onclick="sdMarcarPagado(${p.id})">✅ Pagado</button>
+          </div>
+          <div id="sd-fmsg-${p.id}"></div>`}
         <div style="display:flex; gap:8px; margin-top:8px;">
-          <button type="button" class="btn ${listo ? 'btn-outline' : 'btn-oro'}" style="margin:0; flex:1;" onclick="sdAbrirPago(${p.id})">${listo ? '➕ Otro pago' : '💰 Pagar'}</button>
-          <button type="button" class="btn btn-outline" style="margin:0; width:auto;" onclick="sdAbrirAjustes(${p.id})">⚙️ Valor hora</button>
+          <button type="button" class="btn btn-outline" style="margin:0; flex:1; font-size:13px;" onclick="sdAbrirPago(${p.id})">➕ ${listo ? 'Otro pago' : 'Adelanto / extra'}</button>
+          <button type="button" class="btn btn-outline" style="margin:0; width:auto; font-size:13px;" onclick="sdAbrirAjustes(${p.id})">⚙️ Valor hora</button>
         </div>
         <div id="sd-form-${p.id}"></div>
       </div>`;
-  }).join('') + `<div class="sub" style="text-align:right;">Total pagado: <b>${sdPlata(total)}</b></div>`;
+  }).join('');
+  return aviso + filas + `<div class="sub" style="text-align:right;">Total pagado: <b>${sdPlata(total)}</b></div>` + sdHtmlCuentas(pagosVista);
 }
+
+function sdHtmlCuentas(pagos) {
+  const filas = Object.keys(SD_CUENTAS).map(k => [SD_CUENTAS[k], pagos.filter(g => g.medio === k).reduce((a, g) => a + Number(g.monto), 0)]).filter(f => f[1]);
+  if (!filas.length) return '';
+  return `<div style="margin-top:12px;"><b>Salió de cada cuenta</b>${filas.map(f => `<div style="display:flex; justify-content:space-between; padding:4px 0; font-size:14px;"><span>${f[0]}</span><b>${sdPlata(f[1])}</b></div>`).join('')}</div>`;
+}
+
+async function sdInsertar(p, datos, boton, msg) {
+  boton.disabled = true;
+  msg.innerHTML = '<div class="msg">⏳ Guardando...</div>';
+  const { error } = await sb.from('sueldos_pagos').insert(Object.assign({
+    persona_id: p.id, periodo: _sd.vista === 'SEMANA' ? _sd.viernes : _sd.mes + '-01', valor_hora: p.valor_hora, pct_taller: p.pct_taller
+  }, datos));
+  if (error) {
+    boton.disabled = false;
+    msg.innerHTML = `<div class="msg msg-error">${error.code === '23505' ? 'Ese sueldo ya estaba cargado.' : 'No se pudo guardar: ' + esc(error.message)}</div>`;
+    return false;
+  }
+  return true;
+}
+
+async function sdMarcarPagado(pid) {
+  const p = _sd.personas.find(x => x.id === pid);
+  const msg = document.getElementById('sd-fmsg-' + pid);
+  const horas = sdValor('sd-h-' + pid);
+  const monto = sdValor('sd-m-' + pid);
+  const cuenta = document.getElementById('sd-c-' + pid).value;
+  const falta = (p.frecuencia === 'SEMANAL' && horas == null) ? 'Faltan las horas.' : (!(monto > 0) ? 'Falta el monto.' : (!cuenta ? 'Elegí la cuenta.' : ''));
+  if (falta) { msg.innerHTML = `<div class="msg msg-error">${falta}</div>`; return; }
+  const clave = sdClave(pid);
+  if (await sdInsertar(p, { concepto: 'SUELDO', horas: horas, monto: monto, medio: cuenta }, document.getElementById('sd-ok-' + pid), msg)) {
+    delete _sd.borrador[clave];
+    sdCargar();
+  }
+}
+window.sdMarcarPagado = sdMarcarPagado;
 
 function sdCerrarForms() { _sd.personas.forEach(p => { const b = document.getElementById('sd-form-' + p.id); if (b) b.innerHTML = ''; }); }
 
 function sdAbrirPago(pid) {
-  const p = _sd.personas.find(x => x.id === pid);
   sdCerrarForms();
-  const listo = _sd.pagos.some(g => g.persona_id === pid && g.concepto === 'SUELDO');
-  const conceptos = Object.keys(SD_CONCEPTOS).filter(k => !(listo && k === 'SUELDO'));
   document.getElementById('sd-form-' + pid).innerHTML = `
     <div style="margin-top:8px; padding-top:8px; border-top:1px dashed #e5dfd3;">
       <label>Concepto</label>
-      <select id="sd-concepto" onchange="sdCalcular(${pid})">${conceptos.map(k => `<option value="${k}">${SD_CONCEPTOS[k]}</option>`).join('')}</select>
-      <label>${p.frecuencia === 'MENSUAL' ? 'Horas del mes (opcional)' : 'Horas trabajadas en la semana'}</label>
-      <input type="number" id="sd-horas" inputmode="decimal" step="0.5" min="0" oninput="sdCalcular(${pid})">
+      <select id="sd-concepto">${Object.keys(SD_CONCEPTOS).filter(k => k !== 'SUELDO').map(k => `<option value="${k}">${SD_CONCEPTOS[k]}</option>`).join('')}</select>
       <label>Monto pagado</label>
       <input type="number" id="sd-monto" inputmode="decimal" min="0">
-      <div class="sub" id="sd-calculo"></div>
-      <label>Forma de pago</label>
-      <select id="sd-medio"><option value="EFECTIVO">Efectivo</option><option value="TRANSFERENCIA">Transferencia</option></select>
+      <label>¿De qué cuenta salió?</label>
+      <select id="sd-medio">${sdOpcionesCuenta()}</select>
       <label>Nota (opcional)</label>
       <input type="text" id="sd-nota" autocomplete="off">
       <div id="sd-pmsg"></div>
       <button type="button" class="btn btn-verde" id="sd-guardar" onclick="sdGuardar(${pid})">💾 Guardar pago</button>
     </div>`;
-  sdCalcular(pid);
 }
 window.sdAbrirPago = sdAbrirPago;
-
-// Monto sugerido = horas × valor hora − adelantos de ese período. Siempre se puede corregir a mano.
-function sdCalcular(pid) {
-  const p = _sd.personas.find(x => x.id === pid);
-  const info = document.getElementById('sd-calculo');
-  info.textContent = '';
-  if (document.getElementById('sd-concepto').value !== 'SUELDO') return;
-  const horas = sdValor('sd-horas');
-  const adelantos = _sd.pagos.filter(g => g.persona_id === pid && g.concepto === 'ADELANTO').reduce((a, g) => a + Number(g.monto), 0);
-  if (p.valor_hora == null) {
-    info.textContent = 'Sin valor hora cargado: escribí el monto a mano.' + (adelantos ? ' Ojo: tiene adelantos por ' + sdPlata(adelantos) + '.' : '');
-    return;
-  }
-  if (horas == null) return;
-  const sugerido = Math.round(horas * p.valor_hora - adelantos);
-  document.getElementById('sd-monto').value = sugerido > 0 ? sugerido : '';
-  info.textContent = sdNum(horas) + ' hs × ' + sdPlata(p.valor_hora) + (adelantos ? ' − adelantos ' + sdPlata(adelantos) : '') + ' = ' + sdPlata(sugerido);
-}
-window.sdCalcular = sdCalcular;
 
 async function sdGuardar(pid) {
   const p = _sd.personas.find(x => x.id === pid);
   const msg = document.getElementById('sd-pmsg');
-  const boton = document.getElementById('sd-guardar');
   const concepto = document.getElementById('sd-concepto').value;
-  const horas = sdValor('sd-horas');
   const monto = sdValor('sd-monto');
-  if (concepto === 'SUELDO' && p.frecuencia === 'SEMANAL' && horas == null) { msg.innerHTML = '<div class="msg msg-error">Faltan las horas.</div>'; return; }
+  const cuenta = document.getElementById('sd-medio').value;
   if (!(monto > 0)) { msg.innerHTML = '<div class="msg msg-error">Falta el monto.</div>'; return; }
-  boton.disabled = true;
-  msg.innerHTML = '<div class="msg">⏳ Guardando...</div>';
-  const { error } = await sb.from('sueldos_pagos').insert({
-    persona_id: pid, periodo: _sd.vista === 'SEMANA' ? _sd.viernes : _sd.mes + '-01', concepto: concepto,
-    horas: horas, valor_hora: p.valor_hora, monto: monto, pct_taller: p.pct_taller,
-    medio: document.getElementById('sd-medio').value, nota: document.getElementById('sd-nota').value.trim() || null
-  });
-  if (error) {
-    boton.disabled = false;
-    msg.innerHTML = `<div class="msg msg-error">${error.code === '23505' ? 'Ese sueldo ya estaba cargado.' : 'No se pudo guardar: ' + esc(error.message)}</div>`;
-    return;
-  }
-  sdCargar();
+  if (!cuenta) { msg.innerHTML = '<div class="msg msg-error">Elegí la cuenta.</div>'; return; }
+  // Si había un monto corregido a mano, se recalcula para descontar el adelanto nuevo.
+  if (concepto === 'ADELANTO') delete sdBorrador(pid).monto;
+  if (await sdInsertar(p, { concepto: concepto, monto: monto, medio: cuenta, nota: document.getElementById('sd-nota').value.trim() || null }, document.getElementById('sd-guardar'), msg)) sdCargar();
 }
 window.sdGuardar = sdGuardar;
 
@@ -8363,7 +8414,7 @@ function sdHtmlResumen() {
     <table style="width:100%; border-collapse:collapse; margin-top:10px; font-size:14px;">
       <tr><td><b>Persona</b></td><td style="text-align:right;"><b>Horas</b></td><td style="text-align:right;"><b>Cobró</b></td></tr>
       ${r.filas.map(f => `<tr><td style="padding:5px 4px;">${esc(f.nombre)}</td><td style="text-align:right;">${sdNum(f.horas)}</td><td style="text-align:right;">${sdPlata(f.monto)}</td></tr>`).join('')}
-    </table>`;
+    </table>` + sdHtmlCuentas(_sd.pagos);
 }
 window.sdCerrar = sdCerrar;
 
