@@ -4755,6 +4755,68 @@ function buscarClienteCC() {
 }
 window.buscarClienteCC = buscarClienteCC;
 
+// (30/11/2026) Cuentas con SALDO INICIAL confirmado: se debe solo lo retirado desde el corte,
+// más ese saldo, menos lo pagado desde el corte. Los pagos cubren primero lo más viejo.
+const CORTES_CC = {
+  '32a898fc-9da5-408a-9c40-10a9dd604781': { desde: '2026-11-17T15:59:00Z', etiqueta: '17/11/2026', saldo: 37623 } // Zipiur Joyas
+};
+
+function calcularDetalleCorte(corte, sobres, boletaDeSobre, ventas, pagos) {
+  const t = new Date(corte.desde).getTime();
+  const despues = f => f && new Date(f).getTime() > t;
+  const grupos = new Map();
+  let enProceso = 0, cantProceso = 0;
+  sobres.forEach(s => {
+    const precio = Number(s.precio_total) || 0;
+    if (!s.fecha_salida) { enProceso += precio; cantProceso++; return; }
+    if (!despues(s.fecha_salida)) return;
+    const b = boletaDeSobre[s.id];
+    const k = b ? 'b' + b : 's' + s.id;
+    if (!grupos.has(k)) grupos.set(k, { titulo: b ? 'Boleta N° ' + b : 'Sobre #' + s.numero + ' (sin boleta)', fecha: s.fecha_salida, importe: 0, sobres: [], sinPrecio: [] });
+    const g = grupos.get(k);
+    if (s.fecha_salida < g.fecha) g.fecha = s.fecha_salida;
+    g.importe += precio; g.sobres.push({ numero: s.numero, precio });
+    if (!precio) g.sinPrecio.push(s.numero);
+  });
+  ventas.filter(v => despues(v.created_at)).forEach((v, i) => grupos.set('v' + i, { titulo: 'Venta directa: ' + (v.descripcion || ''), fecha: v.created_at, importe: Number(v.monto) || 0, sobres: [], sinPrecio: [] }));
+  const items = [{ titulo: 'Saldo al ' + corte.etiqueta, fecha: corte.desde, importe: corte.saldo, sobres: [], sinPrecio: [] }]
+    .concat([...grupos.values()].sort((a, b) => new Date(a.fecha) - new Date(b.fecha)));
+  const pagosDesde = pagos.filter(p => despues(p.created_at) && Number(p.monto));
+  const pagado = pagosDesde.reduce((a, p) => a + Number(p.monto), 0);
+  let resto = pagado;
+  items.forEach(it => { it.pagado = Math.min(resto, it.importe); resto -= it.pagado; it.debe = it.importe - it.pagado; });
+  const cargado = items.reduce((a, it) => a + it.importe, 0);
+  return { items, pagos: pagosDesde, pagado, cargado, saldo: cargado - pagado, enProceso, cantProceso };
+}
+
+function htmlDetalleCorte(d) {
+  const plata = n => '$' + (Number(n) || 0).toLocaleString('es-AR');
+  const fecha = f => new Date(f).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Cordoba' });
+  const fila = it => `
+    <div class="lista-sobre" style="${it.debe > 0 ? 'border-left:4px solid #993c1d;' : 'opacity:.65;'}">
+      <div class="nro">${esc(it.titulo)} — ${plata(it.importe)}</div>
+      <div class="cli">${fecha(it.fecha)}</div>
+      ${it.sobres.length ? `<div class="desc">${it.sobres.map(x => '#' + esc(x.numero) + ' ' + plata(x.precio)).join(' · ')}</div>` : ''}
+      ${it.sinPrecio.length ? `<div class="desc" style="color:#993c1d;">⚠️ Sin precio (no suma): ${it.sinPrecio.map(n => '#' + esc(n)).join(', ')}</div>` : ''}
+      <div style="font-weight:700; color:${it.debe > 0 ? '#993c1d' : '#27500a'};">${it.debe <= 0 ? '✅ Pagada' : (it.pagado > 0 ? 'Pagó ' + plata(it.pagado) + ' · DEBE ' + plata(it.debe) : 'DEBE ' + plata(it.debe))}</div>
+    </div>`;
+  const pend = d.items.filter(i => i.debe > 0), pagas = d.items.filter(i => i.debe <= 0);
+  return `
+    <div class="lista-sobre" style="background:#f7f7f7;">
+      <div style="font-size:22px; font-weight:700; color:${d.saldo > 0 ? '#993c1d' : '#27500a'};">
+        ${d.saldo > 0 ? 'Saldo que nos debe: ' + plata(d.saldo) : (d.saldo < 0 ? 'Tiene a favor: ' + plata(-d.saldo) : 'Cuenta al día ($0)')}
+      </div>
+      <div>Saldo inicial + retirado: <strong>${plata(d.cargado)}</strong></div>
+      <div>Pagó desde entonces: <strong>${plata(d.pagado)}</strong></div>
+      <div class="desc">Todavía sin retirar (no suma): ${d.cantProceso} sobres, ${plata(d.enProceso)}</div>
+    </div>
+    <label style="margin-top:18px;">🧾 Lo que debe</label>
+    ${pend.length ? pend.map(fila).join('') : '<div class="vacio">No debe nada</div>'}
+    <label style="margin-top:18px;">💵 Pagos desde el corte</label>
+    ${d.pagos.length ? d.pagos.map(p => `<div class="lista-sobre"><div class="nro">${plata(p.monto)}</div><div class="cli">${new Date(p.fecha + 'T12:00:00').toLocaleDateString('es-AR')}</div></div>`).join('') : '<div class="vacio">Sin pagos</div>'}
+    ${pagas.length ? `<details style="margin-top:14px;"><summary>Ver lo ya pagado (${pagas.length})</summary>${pagas.map(fila).join('')}</details>` : ''}`;
+}
+
 async function verCuentaCliente(clienteId, nombreCliente, verTodo = false) {
   render(`${pintarUsuarioActual()}<div class="card"><p>Cargando cuenta de ${nombreCliente}...</p></div>`);
   await cargarPreciosMateriales();
@@ -4764,7 +4826,7 @@ async function verCuentaCliente(clienteId, nombreCliente, verTodo = false) {
   // independientemente de si ya se retiró o no).
   const { data: sobresTodos } = await sb
     .from('sobres')
-    .select('id, numero, descripcion, precio_total, fecha_entrada')
+    .select('id, numero, descripcion, precio_total, fecha_entrada, fecha_salida')
     .eq('cliente_id', clienteId)
     .order('fecha_entrada');
 
@@ -4772,7 +4834,7 @@ async function verCuentaCliente(clienteId, nombreCliente, verTodo = false) {
   // Solo se cuentan desde esta fecha, para no tocar los saldos viejos (los de antes ya están en el historial migrado).
   const { data: ventasCCDirectas } = await sb
     .from('movimientos_caja')
-    .select('monto, fecha, descripcion')
+    .select('monto, fecha, descripcion, created_at')
     .eq('cliente_id', clienteId)
     .eq('ingresa_egresa', 'INGRESA')
     .eq('medio_pago', 'CUENTA CORRIENTE')
@@ -4788,7 +4850,7 @@ async function verCuentaCliente(clienteId, nombreCliente, verTodo = false) {
   // ya estaban pagados).
   const { data: pagosTodos } = await sb
     .from('movimientos_caja')
-    .select('monto, fecha, descripcion, sobre_id')
+    .select('monto, fecha, descripcion, sobre_id, created_at')
     .eq('cliente_id', clienteId)
     .eq('ingresa_egresa', 'INGRESA')
     .neq('medio_pago', 'CUENTA CORRIENTE')
@@ -4865,6 +4927,17 @@ async function verCuentaCliente(clienteId, nombreCliente, verTodo = false) {
         </div>
       `).join('');
 
+  const corte = CORTES_CC[clienteId];
+  let detalleCorte = null;
+  if (corte) {
+    const boletaDeSobre = {};
+    const ids = (sobresTodos || []).map(s => s.id);
+    const { data: rel, error: errRel } = await sb.from('boleta_sobres').select('sobre_id, boletas(numero)').in('sobre_id', ids);
+    if (errRel) console.warn(errRel.message);
+    (rel || []).forEach(r => { if (r.boletas) boletaDeSobre[r.sobre_id] = Math.max(boletaDeSobre[r.sobre_id] || 0, r.boletas.numero); });
+    detalleCorte = calcularDetalleCorte(corte, sobresTodos || [], boletaDeSobre, ventasCCDirectas || [], pagosTodos || []);
+  }
+
   render(`
     ${pintarUsuarioActual()}
     <div class="card">
@@ -4887,6 +4960,7 @@ async function verCuentaCliente(clienteId, nombreCliente, verTodo = false) {
 
       <hr style="margin:20px 0; border:none; border-top:1px solid #eee;">
 
+      ${detalleCorte ? htmlDetalleCorte(detalleCorte) : `
       <div class="lista-sobre" style="background:#f7f7f7;">
         <div>Le vendimos a crédito (debe): <strong>$${debe.toLocaleString('es-AR')}</strong></div>
         <div>Nos pagó (haber): <strong>$${haber.toLocaleString('es-AR')}</strong></div>
@@ -4904,6 +4978,7 @@ async function verCuentaCliente(clienteId, nombreCliente, verTodo = false) {
 
       <label style="margin-top:18px;">💵 Fue pagando</label>
       ${filasPagos}
+      `}
 
       <hr style="margin:20px 0; border:none; border-top:1px solid #eee;">
 
