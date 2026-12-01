@@ -5581,7 +5581,7 @@ async function buscarSobreDetalle() {
 
   const { data: s, error } = await sb
     .from('sobres')
-    .select('id, numero, descripcion, precio_total, fecha_entrada, baja_taller, orfebre, listo, controlado_por, fecha_salida, foto_referencia, cliente_id, diseno_unico, foto_catalogo_ok, salida_taller_at, canal, tipo_cliente, seguimiento, empresa_envio, envio_datos, correo_ext_order_id, correo_estado, correo_ambiente, correo_error, clientes(nombre, telefono)')
+    .select('id, numero, descripcion, precio_total, fecha_entrada, para_el_dia, baja_taller, orfebre, listo, controlado_por, fecha_salida, foto_referencia, cliente_id, diseno_unico, foto_catalogo_ok, salida_taller_at, canal, tipo_cliente, seguimiento, empresa_envio, envio_datos, correo_ext_order_id, correo_estado, correo_ambiente, correo_error, clientes(nombre, telefono)')
     .eq('numero', normalizarSobre(numero))
     .maybeSingle();
 
@@ -5706,6 +5706,7 @@ async function buscarSobreDetalle() {
       ` : ''}
       <div class="nro" style="font-size:18px;">#${s.numero} — ${s.clientes ? s.clientes.nombre : '(sin cliente)'}</div>
       <div class="desc">${s.descripcion || ''}</div>
+      ${s.para_el_dia ? `<div style="margin:8px 0; padding:8px 10px; background:#fff8e1; border:1px solid #e6ddc9; border-radius:8px; font-size:14px; font-weight:700; line-height:1.6;">📅 Entrega al cliente: ${fechaCortaAR(s.para_el_dia)}<br>🔧 Entrega para el taller: ${fechaCortaAR(fechaTallerSinAjustar(s.para_el_dia))}${(!s.fecha_salida && !s.listo && fechaTallerSinAjustar(s.para_el_dia) < fechaHoyISO()) ? ' <span style="color:#b00020;">⚠️ atrasado</span>' : ''}</div>` : ''}
       ${s.diseno_unico ? `<div style="margin:6px 0; font-size:13px; font-weight:600; color:${s.foto_catalogo_ok ? '#2f5c3d' : '#a05a1f'};">✨ Diseño único — ${s.foto_catalogo_ok ? '✅ foto ya cargada al catálogo' : '⚠️ falta foto en el catálogo'}</div>` : ''}
       ${!s.fecha_salida ? `<button type="button" class="btn btn-oro" style="margin:8px 0;" onclick="irARetiroConSobre('${s.numero}')">💰 Dar salida (Retiro)</button>` : ''}
       <button type="button" class="btn btn-outline" style="margin:8px 0;" onclick="reimprimirComprobante('${s.id}')">🖨️ Reimprimir comprobante</button>
