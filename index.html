@@ -4788,7 +4788,9 @@ window.buscarClienteCC = buscarClienteCC;
 // (30/11/2026) Cuentas con SALDO INICIAL confirmado: se debe solo lo retirado desde el corte,
 // más ese saldo, menos lo pagado desde el corte. Los pagos cubren primero lo más viejo.
 const CORTES_CC = {
-  '32a898fc-9da5-408a-9c40-10a9dd604781': { desde: '2026-11-17T15:59:00Z', etiqueta: '17/11/2026', saldo: 37623 } // Zipiur Joyas
+  '32a898fc-9da5-408a-9c40-10a9dd604781': { desde: '2026-11-17T15:59:00Z', etiqueta: '17/11/2026', saldo: 37623 }, // Zipiur Joyas
+  // aCuenta: parte de pagos anteriores al corte que se descuenta de lo retirado después.
+  '21252e93-e720-49c1-9a45-982ad93bf3d9': { desde: '2026-11-25T03:00:00Z', etiqueta: '25/11/2026', saldo: 0, aCuenta: 40840 } // Ana Mengo (01/12/2026)
 };
 
 function calcularDetalleCorte(corte, sobres, boletaDeSobre, ventas, pagos) {
@@ -4810,13 +4812,15 @@ function calcularDetalleCorte(corte, sobres, boletaDeSobre, ventas, pagos) {
   });
   ventas.filter(v => despues(v.created_at)).forEach((v, i) => grupos.set('v' + i, { titulo: 'Venta directa: ' + (v.descripcion || ''), fecha: v.created_at, importe: Number(v.monto) || 0, sobres: [], sinPrecio: [] }));
   const items = [{ titulo: 'Saldo al ' + corte.etiqueta, fecha: corte.desde, importe: corte.saldo, sobres: [], sinPrecio: [] }]
-    .concat([...grupos.values()].sort((a, b) => new Date(a.fecha) - new Date(b.fecha)));
+    .concat([...grupos.values()].sort((a, b) => new Date(a.fecha) - new Date(b.fecha)))
+    .filter((it, i) => i > 0 || it.importe !== 0);
   const pagosDesde = pagos.filter(p => despues(p.created_at) && Number(p.monto));
-  const pagado = pagosDesde.reduce((a, p) => a + Number(p.monto), 0);
+  const aCuenta = corte.aCuenta || 0;
+  const pagado = aCuenta + pagosDesde.reduce((a, p) => a + Number(p.monto), 0);
   let resto = pagado;
   items.forEach(it => { it.pagado = Math.min(resto, it.importe); resto -= it.pagado; it.debe = it.importe - it.pagado; });
   const cargado = items.reduce((a, it) => a + it.importe, 0);
-  return { items, pagos: pagosDesde, pagado, cargado, saldo: cargado - pagado, enProceso, cantProceso };
+  return { items, pagos: pagosDesde, aCuenta, pagado, cargado, saldo: cargado - pagado, enProceso, cantProceso };
 }
 
 function htmlDetalleCorte(d) {
@@ -4843,7 +4847,8 @@ function htmlDetalleCorte(d) {
     <label style="margin-top:18px;">🧾 Lo que debe</label>
     ${pend.length ? pend.map(fila).join('') : '<div class="vacio">No debe nada</div>'}
     <label style="margin-top:18px;">💵 Pagos desde el corte</label>
-    ${d.pagos.length ? d.pagos.map(p => `<div class="lista-sobre"><div class="nro">${plata(p.monto)}</div><div class="cli">${new Date(p.fecha + 'T12:00:00').toLocaleDateString('es-AR')}</div></div>`).join('') : '<div class="vacio">Sin pagos</div>'}
+    ${d.aCuenta ? `<div class="lista-sobre"><div class="nro">${plata(d.aCuenta)}</div><div class="cli">A cuenta, de pagos anteriores al corte</div></div>` : ''}
+    ${d.pagos.length ? d.pagos.map(p => `<div class="lista-sobre"><div class="nro">${plata(p.monto)}</div><div class="cli">${new Date(p.fecha + 'T12:00:00').toLocaleDateString('es-AR')}</div></div>`).join('') : (d.aCuenta ? '' : '<div class="vacio">Sin pagos</div>')}
     ${pagas.length ? `<details style="margin-top:14px;"><summary>Ver lo ya pagado (${pagas.length})</summary>${pagas.map(fila).join('')}</details>` : ''}`;
 }
 
