@@ -3954,17 +3954,17 @@ async function buscarSobresPendientesEtapa(idInput, idResultado, idDestino, esRe
   _timeoutBuscarSobresEtapa = setTimeout(async () => {
     resBox.innerHTML = `<div class="msg">Buscando...</div>`;
 
-    let consulta = sb.from('sobres').select('numero, descripcion, clientes(nombre)').is('fecha_salida', null).limit(8);
+    let consulta = sb.from('sobres').select('numero, descripcion, clientes(nombre)').is('fecha_salida', null).order('created_at', { ascending: false }).limit(60);
     consulta = esRegreso ? consulta.not('baja_taller', 'is', null).is('listo', null) : consulta.is('baja_taller', null);
 
     const { data: porNumero } = await consulta.ilike('numero', '%' + termino + '%');
 
     let porCliente = [];
     if (isNaN(termino)) {
-      const { data: clientesMatch } = await sb.from('clientes').select('id').eq('oculto', false).ilike('nombre', '%' + termino + '%').limit(10);
+      const { data: clientesMatch } = await sb.from('clientes').select('id').eq('oculto', false).ilike('nombre', '%' + termino + '%').limit(50);
       if (clientesMatch && clientesMatch.length > 0) {
         const ids = clientesMatch.map(c => c.id);
-        let consulta2 = sb.from('sobres').select('numero, descripcion, clientes(nombre)').is('fecha_salida', null).in('cliente_id', ids).limit(8);
+        let consulta2 = sb.from('sobres').select('numero, descripcion, clientes(nombre)').is('fecha_salida', null).in('cliente_id', ids).order('created_at', { ascending: false }).limit(60);
         consulta2 = esRegreso ? consulta2.not('baja_taller', 'is', null).is('listo', null) : consulta2.is('baja_taller', null);
         const { data } = await consulta2;
         porCliente = data || [];
@@ -4507,16 +4507,16 @@ function buscarSobresListosParaRetiro() {
     resBox.innerHTML = `<div class="msg">Buscando...</div>`;
 
     let consulta = sb.from('sobres').select('id, numero, descripcion, precio_total, tipo_cliente, clientes(nombre, telefono)')
-      .is('fecha_salida', null).limit(8);
+      .is('fecha_salida', null).order('created_at', { ascending: false }).limit(60);
     const { data: porNumero } = await consulta.ilike('numero', '%' + termino + '%');
 
     let porCliente = [];
     if (isNaN(termino)) {
-      const { data: clientesMatch } = await sb.from('clientes').select('id').eq('oculto', false).ilike('nombre', '%' + termino + '%').limit(10);
+      const { data: clientesMatch } = await sb.from('clientes').select('id').eq('oculto', false).ilike('nombre', '%' + termino + '%').limit(50);
       if (clientesMatch && clientesMatch.length > 0) {
         const ids = clientesMatch.map(c => c.id);
         const { data } = await sb.from('sobres').select('id, numero, descripcion, precio_total, tipo_cliente, clientes(nombre, telefono)')
-          .is('fecha_salida', null).in('cliente_id', ids).limit(8);
+          .is('fecha_salida', null).in('cliente_id', ids).order('created_at', { ascending: false }).limit(60);
         porCliente = data || [];
       }
     }
