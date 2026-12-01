@@ -3630,10 +3630,7 @@ async function guardarEdicionSobre(sobreId, numero) {
 
   const ev = id => (document.getElementById(id).value || '').trim() || null;
   const canalNuevo = document.getElementById('es-canal').value;
-  if (canalNuevo === 'REDES_ENVIO' && !ev('es-env-direccion')) {
-    msgBox.innerHTML = `<div class="msg msg-error">⚠️ Es con envío: completá los datos de envío (al menos la dirección).</div>`;
-    return;
-  }
+  // (01/12/2026) Los datos de envío NO son obligatorios: se pueden cargar después (ya no se exige la dirección).
   const cambios = { canal: canalNuevo, precio_total: total, para_el_dia: paraElDia, para_cliente_de: ev('es-para-cliente-de'),
     envio_nombre: ev('es-env-nombre'), envio_provincia: ev('es-env-provincia'), envio_localidad: ev('es-env-localidad'),
     envio_direccion: ev('es-env-direccion'), envio_cp: ev('es-env-cp'), envio_telefono: ev('es-env-telefono'), envio_email: ev('es-env-email') };
