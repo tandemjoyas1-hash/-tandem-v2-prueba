@@ -782,7 +782,8 @@ function pantallaNuevaEntrada() {
       </label>
 
       <label>📅 Fecha de entrega AL CLIENTE (se puede cambiar)</label>
-      <input type="date" id="ne-para-el-dia" onchange="mostrarFechaTaller()">
+      <input type="date" id="ne-para-el-dia" onchange="_fechaEntregaManual = true; mostrarFechaTaller()">
+      <div id="ne-fecha-mayor-aviso" style="display:none; font-size:13px; font-weight:700; color:#b00020; margin-top:4px;">📅 Cliente mayorista / taller: elegí la fecha en el calendario (no se completa sola).</div>
       <div id="ne-fecha-taller" style="font-size:13px; color:#7a5c00; margin-top:4px;"></div>
 
       <label>¿A dónde va? (opcional — si no sabés todavía, dejalo en "No va a taller" y lo derivás después desde Taller)</label>
@@ -879,8 +880,9 @@ function pantallaNuevaEntrada() {
       <div id="ne-msg"></div>
     </div>
   `);
+  _fechaEntregaManual = false;
   document.getElementById('ne-para-el-dia').value = sumarDiasHabiles(fechaHoyISO(), 5);
-  mostrarFechaTaller();
+  aplicarFechaSegunTipoCliente();
   cargarTiposProducto('ne');
   cargarProveedores('ne');
   iniciarBorradorAuto();
@@ -1696,7 +1698,7 @@ function restaurarBorradorEntrada() {
   if (_borradorEntrada.canal) { document.getElementById('ne-canal').value = _borradorEntrada.canal; const bx = document.getElementById('ne-envio-box'); if (bx) bx.style.display = _borradorEntrada.canal === 'REDES_ENVIO' ? 'block' : 'none'; }
   if (_borradorEntrada.costoEnvio) { const ce = document.getElementById('ne-costo-envio'); if (ce) ce.value = _borradorEntrada.costoEnvio; }
   sincronizarEnvioEntrada();
-  if (_borradorEntrada.paraElDia && _borradorEntrada.paraElDia >= fechaHoyISO()) { document.getElementById('ne-para-el-dia').value = _borradorEntrada.paraElDia; mostrarFechaTaller(); }
+  if (_borradorEntrada.paraElDia && _borradorEntrada.paraElDia >= fechaHoyISO()) { document.getElementById('ne-para-el-dia').value = _borradorEntrada.paraElDia; _fechaEntregaManual = true; mostrarFechaTaller(); }
   if (_borradorEntrada.cantidad) document.getElementById('ne-cantidad').value = _borradorEntrada.cantidad;
   if (_borradorEntrada.proveedor) setTimeout(() => { const sp = document.getElementById('ne-proveedor'); if (sp) sp.value = _borradorEntrada.proveedor; }, 600);
   if (_borradorEntrada.tipoProducto) {
@@ -2267,9 +2269,29 @@ function actualizarCampoParaCliente(guardar) {
   const box = document.getElementById('ne-para-box');
   if (!t || !box) return;
   box.style.display = t.value === 'MAYORISTA' ? 'block' : 'none';
+  aplicarFechaSegunTipoCliente();
   if (guardar) { try { guardarBorradorEntrada(); } catch (e) {} }
 }
 window.actualizarCampoParaCliente = actualizarCampoParaCliente;
+
+// (01/12/2026) Clientes POR MAYOR y TALLER: la fecha de entrega NO se completa sola (falló el generador);
+// se elige a mano en el calendario. Para el resto de los clientes sigue el cálculo automático (+5 días hábiles).
+let _fechaEntregaManual = false; // true cuando alguien eligió la fecha a mano (o vino de un borrador)
+function aplicarFechaSegunTipoCliente() {
+  const t = document.getElementById('ne-tipo-cliente');
+  const f = document.getElementById('ne-para-el-dia');
+  const aviso = document.getElementById('ne-fecha-mayor-aviso');
+  if (!t || !f) return;
+  const esMayor = t.value === 'MAYORISTA' || t.value === 'TALLER';
+  if (aviso) aviso.style.display = esMayor ? 'block' : 'none';
+  if (esMayor) {
+    if (!_fechaEntregaManual) f.value = '';
+  } else if (!f.value) {
+    f.value = sumarDiasHabiles(fechaHoyISO(), 5);
+  }
+  mostrarFechaTaller();
+}
+window.aplicarFechaSegunTipoCliente = aplicarFechaSegunTipoCliente;
 
 let _clienteElegidoEntrada = null; // (17/11/2026) cliente tocado en las sugerencias: se usa para ofrecer su dirección guardada
 function elegirClienteEnEntrada(nombre, tipoCliente, telefono, clienteId) {
@@ -2523,6 +2545,13 @@ async function guardarNuevaEntrada() {
   const costoEnvio = envioCostoEntrada();
   const itemsEntrada = costoEnvio > 0 ? [...itemsTrabajo, { descripcion: 'Envío', precio: costoEnvio }] : itemsTrabajo;
   const paraElDia = document.getElementById('ne-para-el-dia').value || null;
+  if ((tipoCliente === 'MAYORISTA' || tipoCliente === 'TALLER') && !paraElDia) {
+    const campoF = document.getElementById('ne-para-el-dia');
+    msgBox.innerHTML = '<div class="msg msg-error">⚠️ Cliente mayorista / taller: falta elegir la fecha de entrega en el calendario.</div>';
+    alert('⚠️ FALTA LA FECHA DE ENTREGA\n\nEn clientes mayoristas y de taller la fecha no se completa sola: elegila en el calendario.');
+    try { campoF.scrollIntoView({ behavior: 'smooth', block: 'center' }); campoF.focus(); campoF.style.outline = '3px solid #d32f2f'; } catch (e) {}
+    return;
+  }
   const destino = document.getElementById('ne-destino').value;
   const canal = document.getElementById('ne-canal').value;
   const tipoProducto = document.getElementById('ne-tipo-producto').value;
@@ -2821,8 +2850,9 @@ async function guardarNuevaEntrada() {
   document.getElementById('ne-trabajo').value = '';
   limpiarItemsEntrada();
   document.getElementById('ne-destino').value = '';
+  _fechaEntregaManual = false;
   document.getElementById('ne-para-el-dia').value = sumarDiasHabiles(fechaHoyISO(), 5);
-  mostrarFechaTaller();
+  aplicarFechaSegunTipoCliente();
   document.getElementById('ne-canal').value = '';
   ['nombre','provincia','localidad','direccion','cp','telefono','email'].forEach(k => { const e = document.getElementById('ne-env-' + k); if (e) e.value = ''; });
   { const ce = document.getElementById('ne-costo-envio'); if (ce) ce.value = ''; }
