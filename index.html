@@ -2943,7 +2943,7 @@ function armarHtmlComprobante(c) {
     <div class="hoja"><div class="marco" style="padding:5mm;">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;border-bottom:0.5mm solid #111;padding-bottom:1.5mm;margin-bottom:1mm;">
         <b style="font-size:28px;">#${esc(c.numero)}</b>
-        <span style="font-size:13px;font-weight:700;text-align:center;flex:1;">${esc(c.cliente || '')}<br>Entrega: ${esc(fechaIsoALinda(fechaTaller(c.paraElDia)))}</span>
+        <span style="font-size:13px;font-weight:700;text-align:center;flex:1;">${esc(c.cliente || '')}<br>TENER LISTO: ${esc(fechaIsoALinda(fechaTaller(c.paraElDia)))}</span>
         <span style="font-size:11px;font-weight:700;">PLANILLA ${pi + 1}/${paginas.length}</span>
       </div>
       <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
@@ -3056,7 +3056,7 @@ function armarHtmlComprobante(c) {
       <div style="display:flex;justify-content:center;margin:2px 0 6px;">
         <span style="border:0.5mm solid #111;border-radius:2mm;padding:1mm 3mm;font-size:15px;font-weight:900;${c.canal === 'REDES_ENVIO' ? 'background:#111;color:#fff;' : ''}">${c.canal === 'REDES_ENVIO' ? '📦 CON ENVÍO' : 'SIN ENVÍO'}</span>
       </div>
-      <div class="t-fecha">FECHA DE ENTREGA: ${esc(fechaIsoALinda(fechaTaller(c.paraElDia)))}</div>
+      <div class="t-fecha">TENER LISTO: ${esc(fechaIsoALinda(fechaTaller(c.paraElDia)))}</div>
       <div style="position:absolute;top:5mm;left:5mm;text-align:left;font-size:27px;font-weight:900;color:#000;line-height:1;"><small style="display:block;font-size:11px;font-weight:700;letter-spacing:0.5px;">CLIENTE</small>${c.tipoCliente === 'MAYORISTA' ? 'POR<br>MAYOR' : c.tipoCliente === 'TALLER' ? 'TALLER' : 'POR<br>MENOR'}</div>
       ${c.vendedora ? '<div class="t-cargo"><small>ENCARGADO POR</small>' + esc(c.vendedora) + '</div>' : ''}
       <div class="t-cliente">${esc(c.cliente || '')}</div>
