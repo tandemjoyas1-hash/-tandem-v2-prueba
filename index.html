@@ -779,7 +779,7 @@ function pantallaNuevaEntrada() {
 
       <label>📅 Fecha de entrega AL CLIENTE (se puede cambiar)</label>
       <input type="date" id="ne-para-el-dia" onchange="_fechaEntregaManual = true; mostrarFechaTaller()">
-      <div id="ne-fecha-mayor-aviso" style="display:none; font-size:13px; font-weight:700; color:#b00020; margin-top:4px;">📅 Cliente por mayor: elegí la fecha en el calendario (no se completa sola).</div>
+      <div id="ne-fecha-mayor-aviso" style="display:none; font-size:13px; font-weight:700; color:#b00020; margin-top:4px;">📅 Cliente mayorista / taller: elegí la fecha en el calendario (no se completa sola).</div>
       <div id="ne-fecha-taller" style="font-size:13px; color:#7a5c00; margin-top:4px;"></div>
 
       <label>¿A dónde va? (opcional — si no sabés todavía, dejalo en "No va a taller" y lo derivás después desde Taller)</label>
@@ -2270,7 +2270,7 @@ function actualizarCampoParaCliente(guardar) {
 }
 window.actualizarCampoParaCliente = actualizarCampoParaCliente;
 
-// (01/12/2026) Clientes POR MAYOR: la fecha de entrega NO se completa sola (falló el generador);
+// (01/12/2026) Clientes POR MAYOR y TALLER: la fecha de entrega NO se completa sola (falló el generador);
 // se elige a mano en el calendario. Para el resto de los clientes sigue el cálculo automático (+5 días hábiles).
 let _fechaEntregaManual = false; // true cuando alguien eligió la fecha a mano (o vino de un borrador)
 function aplicarFechaSegunTipoCliente() {
@@ -2278,7 +2278,7 @@ function aplicarFechaSegunTipoCliente() {
   const f = document.getElementById('ne-para-el-dia');
   const aviso = document.getElementById('ne-fecha-mayor-aviso');
   if (!t || !f) return;
-  const esMayor = t.value === 'MAYORISTA';
+  const esMayor = t.value === 'MAYORISTA' || t.value === 'TALLER';
   if (aviso) aviso.style.display = esMayor ? 'block' : 'none';
   if (esMayor) {
     if (!_fechaEntregaManual) f.value = '';
@@ -2541,10 +2541,10 @@ async function guardarNuevaEntrada() {
   const costoEnvio = envioCostoEntrada();
   const itemsEntrada = costoEnvio > 0 ? [...itemsTrabajo, { descripcion: 'Envío', precio: costoEnvio }] : itemsTrabajo;
   const paraElDia = document.getElementById('ne-para-el-dia').value || null;
-  if (tipoCliente === 'MAYORISTA' && !paraElDia) {
+  if ((tipoCliente === 'MAYORISTA' || tipoCliente === 'TALLER') && !paraElDia) {
     const campoF = document.getElementById('ne-para-el-dia');
-    msgBox.innerHTML = '<div class="msg msg-error">⚠️ Cliente por mayor: falta elegir la fecha de entrega en el calendario.</div>';
-    alert('⚠️ FALTA LA FECHA DE ENTREGA\n\nEn clientes por mayor la fecha no se completa sola: elegila en el calendario.');
+    msgBox.innerHTML = '<div class="msg msg-error">⚠️ Cliente mayorista / taller: falta elegir la fecha de entrega en el calendario.</div>';
+    alert('⚠️ FALTA LA FECHA DE ENTREGA\n\nEn clientes mayoristas y de taller la fecha no se completa sola: elegila en el calendario.');
     try { campoF.scrollIntoView({ behavior: 'smooth', block: 'center' }); campoF.focus(); campoF.style.outline = '3px solid #d32f2f'; } catch (e) {}
     return;
   }
