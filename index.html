@@ -2534,6 +2534,26 @@ function leerDatosEnvioEntrada() {
   return { nombre: v('ne-env-nombre'), provincia: v('ne-env-provincia'), localidad: v('ne-env-localidad'), direccion: v('ne-env-direccion'), cp: v('ne-env-cp'), telefono: v('ne-env-telefono'), email: v('ne-env-email') };
 }
 
+// (03/12/2026) Cartel grande: "Este pedido se va a guardar a nombre de X". Devuelve true (OK) o false (cambiar de usuario).
+function confirmarQuienCarga() {
+  return new Promise(resolve => {
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    const nombre = String(usuarioActual.nombre).toUpperCase().replace(/[<>&]/g, '');
+    ov.innerHTML = '<div style="background:#fff;border-radius:16px;padding:28px 24px;max-width:520px;width:100%;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.4);">'
+      + '<div style="font-size:26px;font-weight:700;color:#333;margin-bottom:14px;">Este pedido se va a guardar a nombre de:</div>'
+      + '<div style="font-size:56px;font-weight:800;color:#1b5e20;margin:10px 0 22px;word-break:break-word;">👤 ' + nombre + '</div>'
+      + '<div style="font-size:22px;color:#555;margin-bottom:22px;">¿Sos vos?</div>'
+      + '<button id="cqc-ok" style="width:100%;font-size:26px;font-weight:700;padding:18px;border:0;border-radius:12px;background:#2e7d32;color:#fff;margin-bottom:12px;">✅ SÍ, GUARDAR</button>'
+      + '<button id="cqc-no" style="width:100%;font-size:20px;padding:14px;border:2px solid #c62828;border-radius:12px;background:#fff;color:#c62828;">❌ NO SOY YO (cambiar de usuario)</button>'
+      + '</div>';
+    document.body.appendChild(ov);
+    const fin = v => { ov.remove(); resolve(v); };
+    ov.querySelector('#cqc-ok').onclick = () => fin(true);
+    ov.querySelector('#cqc-no').onclick = () => fin(false);
+  });
+}
+
 async function guardarNuevaEntrada() {
   const msgBox = document.getElementById('ne-msg');
   const numeroSobre = normalizarSobre(document.getElementById('ne-sobre').value.trim());
@@ -2660,7 +2680,7 @@ async function guardarNuevaEntrada() {
 
   // (03/12/2026) Confirmar quién carga: con varios dispositivos a veces queda abierta la sesión de otra persona.
   // Aceptar = guarda a nombre de la sesión actual. Cancelar = NO guarda, se guarda lo escrito y se pasa a cambiar de usuario.
-  if (!confirm('👤 Este pedido se va a guardar a nombre de:\n\n      ' + String(usuarioActual.nombre).toUpperCase() + '\n\n¿Sos vos?\n\nAceptar = guardar.\nCancelar = no guarda y cambiás de usuario (lo que escribiste se conserva).')) {
+  if (!(await confirmarQuienCarga())) {
     try { guardarBorradorEntrada(); } catch (e) {}
     cerrarSesion();
     return;
