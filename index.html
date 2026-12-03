@@ -247,11 +247,11 @@ let _restaurandoHistorial = false;
 async function numeroSobreAutomatico() {
   const inp = document.getElementById('ne-sobre');
   inp.placeholder = 'Buscando número...';
-  const { data, error } = await sb.from('sobres').select('numero').gte('numero', '90000').lt('numero', '99999').limit(2000);
-  if (error) { inp.placeholder = 'Ej: 4801'; alert('No se pudo buscar el número: ' + error.message); return; }
-  let max = 90000;
-  (data || []).forEach(r => { if (/^9\d{4}$/.test(r.numero)) max = Math.max(max, Number(r.numero)); });
-  inp.value = String(max + 1);
+  // (03/12/2026) Antes se leían solo 1000 sobres (tope de la base) y el máximo salía viejo -> "ya existe". Ahora lo calcula la base.
+  const { data, error } = await sb.rpc('proximo_numero_sobre_automatico');
+  if (error || !data) { inp.placeholder = 'Ej: 4801'; alert('No se pudo buscar el número: ' + (error ? error.message : 'sin respuesta')); return; }
+  inp.value = String(data);
+  window._numAutoGenerado = String(data);
   inp.placeholder = 'Ej: 4801';
 }
 window.numeroSobreAutomatico = numeroSobreAutomatico;
@@ -2556,7 +2556,7 @@ function confirmarQuienCarga() {
 
 async function guardarNuevaEntrada() {
   const msgBox = document.getElementById('ne-msg');
-  const numeroSobre = normalizarSobre(document.getElementById('ne-sobre').value.trim());
+  let numeroSobre = normalizarSobre(document.getElementById('ne-sobre').value.trim());
   const nombreCliente = document.getElementById('ne-cliente').value.trim();
   let tipoCliente = document.getElementById('ne-tipo-cliente').value;
   const itemsTrabajo = leerItemsEntrada();
@@ -2706,6 +2706,13 @@ async function guardarNuevaEntrada() {
   } catch (e) {}
 
   // 2) Crear el sobre
+  // (03/12/2026) Si el número fue generado automáticamente y mientras tanto otro dispositivo lo usó, se toma el siguiente libre.
+  if (window._numAutoGenerado && numeroSobre === window._numAutoGenerado) {
+    try {
+      const { data: nuevoNum } = await sb.rpc('proximo_numero_sobre_automatico');
+      if (nuevoNum && String(nuevoNum) !== numeroSobre) { numeroSobre = String(nuevoNum); document.getElementById('ne-sobre').value = numeroSobre; }
+    } catch (e) {}
+  }
   const { data: sobreNuevo, error: errSobre } = await sb
     .from('sobres')
     .insert({
