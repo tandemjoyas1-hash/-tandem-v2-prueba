@@ -4816,7 +4816,8 @@ const CORTES_CC = {
   '32a898fc-9da5-408a-9c40-10a9dd604781': { desde: '2026-11-17T15:59:00Z', etiqueta: '17/11/2026', saldo: 37623 }, // Zipiur Joyas
   // aCuenta: parte de pagos anteriores al corte que se descuenta de lo retirado después.
   '21252e93-e720-49c1-9a45-982ad93bf3d9': { desde: '2026-11-25T03:00:00Z', etiqueta: '25/11/2026', saldo: 0, aCuenta: 40840 }, // Ana Mengo (01/12/2026)
-  'cbab77cb-843d-4617-b223-d5dd94261ea5': { desde: '2026-09-01T03:00:00Z', etiqueta: '01/09/2026', saldo: 0 } // Meli Heredia (01/12/2026)
+  'cbab77cb-843d-4617-b223-d5dd94261ea5': { desde: '2026-09-01T03:00:00Z', etiqueta: '01/09/2026', saldo: 0 }, // Meli Heredia (01/12/2026)
+  '57ad5e38-5412-41c6-8d8c-6cf275137779': { desde: '2026-09-04T03:00:00Z', etiqueta: '04/09/2026', saldo: 86000, ignorar: ['AJUSTE-GPAZ-1'] } // Georgi Paz (03/12/2026): el saldo inicial es el sobre AJUSTE-GPAZ-1
 };
 
 function calcularDetalleCorte(corte, sobres, boletaDeSobre, ventas, pagos) {
@@ -4825,6 +4826,7 @@ function calcularDetalleCorte(corte, sobres, boletaDeSobre, ventas, pagos) {
   const grupos = new Map();
   let enProceso = 0, cantProceso = 0;
   sobres.forEach(s => {
+    if (corte.ignorar && corte.ignorar.includes(String(s.numero))) return; // sobres de ajuste: ya están en el saldo inicial
     const precio = Number(s.precio_total) || 0;
     if (!s.fecha_salida) { enProceso += precio; cantProceso++; return; }
     if (!despues(s.fecha_salida)) return;
