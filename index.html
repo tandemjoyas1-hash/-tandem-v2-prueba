@@ -3093,7 +3093,7 @@ function armarHtmlComprobante(c) {
       </div>
       <div class="t-fecha">TENER LISTO: ${esc(fechaIsoALinda(fechaTaller(c.paraElDia)))}</div>
       <div style="position:absolute;top:5mm;left:5mm;text-align:left;font-size:27px;font-weight:900;color:#000;line-height:1;"><small style="display:block;font-size:11px;font-weight:700;letter-spacing:0.5px;">CLIENTE</small>${c.tipoCliente === 'MAYORISTA' ? 'POR<br>MAYOR' : c.tipoCliente === 'TALLER' ? 'TALLER' : 'POR<br>MENOR'}</div>
-      ${c.vendedora ? '<div class="t-cargo"><small>ENCARGADO POR</small>' + esc(c.vendedora) + '</div>' : ''}
+      ${c.vendedora ? '<div style="text-align:center;font-size:19px;font-weight:800;margin:0 0 3px;">ENCARGADO POR: ' + esc(c.vendedora).toUpperCase() + '</div>' : ''}
       <div class="t-cliente">${esc(c.cliente || '')}</div>
       ${c.paraClienteDe ? '<div style="text-align:center;font-size:25px;font-weight:700;margin:-2px 0 4px;word-break:break-word;">Para: ' + esc(c.paraClienteDe) + '</div>' : ''}
       <div style="text-align:center;font-size:20px;font-weight:700;margin:0 0 4px;">${c.telefono ? '📱 ' + esc(c.telefono) : 'Sin número de teléfono'}</div>
