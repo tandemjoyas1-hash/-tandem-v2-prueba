@@ -2658,6 +2658,14 @@ async function guardarNuevaEntrada() {
 
   msgBox.innerHTML = `<div class="msg">Guardando...</div>`;
 
+  // (03/12/2026) Confirmar quién carga: con varios dispositivos a veces queda abierta la sesión de otra persona.
+  // Aceptar = guarda a nombre de la sesión actual. Cancelar = NO guarda, se guarda lo escrito y se pasa a cambiar de usuario.
+  if (!confirm('👤 Este pedido se va a guardar a nombre de:\n\n      ' + String(usuarioActual.nombre).toUpperCase() + '\n\n¿Sos vos?\n\nAceptar = guardar.\nCancelar = no guarda y cambiás de usuario (lo que escribiste se conserva).')) {
+    try { guardarBorradorEntrada(); } catch (e) {}
+    cerrarSesion();
+    return;
+  }
+
   // IMPORTANTE: todo el guardado va envuelto en try/catch. Si se corta la conexión a mitad de
   // camino (wifi débil, etc.), esto lo agarra y avisa bien claro en vez de dejar la pantalla en
   // un estado ambiguo donde no se sabe si se guardó o no.
