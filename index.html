@@ -2860,6 +2860,7 @@ async function guardarNuevaEntrada() {
     cantidad: cantidad,
     paraElDia: paraElDia,
     total: total,
+    costoEnvio: costoEnvio,
     sena: sena,
     medioPago: medioPago,
     destino: destino,
@@ -3127,6 +3128,7 @@ function armarHtmlComprobante(c) {
       ${filaEnv('Código postal', e.cp)}
       ${filaEnv('Teléfono', e.telefono)}
       ${e.email ? filaEnv('Email', e.email) : ''}
+      ${codigoGarantiaPrecio(Number(c.total) - Number(c.costoEnvio || 0)) ? '<div style="text-align:center;margin:4mm 0 0;"><span style="font-size:12px;font-weight:700;letter-spacing:1px;">CÓDIGO</span><div style="font-size:34px;font-weight:900;letter-spacing:4px;">' + codigoGarantiaPrecio(Number(c.total) - Number(c.costoEnvio || 0)) + '</div></div>' : ''}
       <div class="env-pie">Tándem Joyas${c.vendedora ? ' · Encargado por ' + esc(c.vendedora) : ''}</div>
     </div></div>
   ` : '';
@@ -3288,6 +3290,15 @@ function prepararFotosComprobante(fotos) {
   });
   return Promise.all((fotos || []).slice(0, 3).map(procesar));
 }
+
+// (04/12/2026) Código de garantía: el precio del producto (sin envío) escrito en letras, para que el cliente
+// (si es un regalo) no vea el monto. TANDEM JOYAS: T=1 A=2 N=3 D=4 E=5 M=6 J=7 O=8 Y=9 S=0.
+function codigoGarantiaPrecio(monto) {
+  const n = Math.round(Number(monto) || 0);
+  if (n <= 0) return '';
+  return String(n).split('').map(d => ['S','T','A','N','D','E','M','J','O','Y'][Number(d)]).join('');
+}
+window.codigoGarantiaPrecio = codigoGarantiaPrecio;
 
 async function imprimirComprobanteObjeto(c) {
   if (!c.codigo) {
@@ -3477,6 +3488,7 @@ async function reimprimirComprobante(sobreId, soloTaller, hojaRecibo, soloClient
     cantidad: 1,
     paraElDia: s.para_el_dia,
     total: s.precio_total,
+    costoEnvio: ((itemsRep || []).find(it => /^env[ií]o$/i.test(String(it.descripcion || '').trim())) || {}).precio || 0,
     sena: sena,
     medioPago: (pagos && pagos[0] && pagos[0].medio_pago) || '',
     destino: s.orfebre,
