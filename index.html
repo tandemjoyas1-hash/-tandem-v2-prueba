@@ -7826,6 +7826,7 @@ function crmPintar() {
     <label style="display:flex; gap:8px; align-items:center; font-size:13px; margin:8px 0 2px;">
       <input type="checkbox" ${_crmSoloWsp ? 'checked' : ''} onchange="crmSoloWspCambio(this.checked)" style="width:auto;"> Solo clientes a los que se les puede avisar por WhatsApp
     </label>
+    <div id="crm-camp"></div>
     <div class="crm-grupos">
       ${CRM_GRUPOS.map(g => `<button type="button" class="crm-chip ${g.id === _crmFiltro ? 'on' : ''}" onclick="crmFiltrar('${g.id}')">${g.txt} <b>${conteo(g.id)}</b></button>`).join('')}
     </div>
@@ -7843,6 +7844,7 @@ function crmPintar() {
         ${c.ultimaDesc ? `<div style="font-size:12px; color:#666; margin-top:5px;">📝 Último pedido: ${esc(c.ultimaDesc.length > 90 ? c.ultimaDesc.slice(0, 90) + '…' : c.ultimaDesc)}</div>` : ''}
         <div style="font-size:12px; color:#8a8378; margin-top:3px;">${c.tel ? '📱 ' + esc(c.tel) : '⚠️ sin teléfono'}${c.contactable ? '' : c.tel ? ' · 🚫 no avisar' : ''}${c.email ? ' · ✉️ ' + esc(c.email) : ''}${c.envio ? ' · 📦 con envío' : ''}</div>
       </div>`; }).join('') : '<div class="vacio">No hay clientes en este grupo.</div>'}`;
+  crmCampPintar();
 }
 
 function crmRefocar(id, v) {
@@ -7856,6 +7858,78 @@ function crmBuscar(v) { _crmBusca = v; crmPintar(); crmRefocar('crm-q-nombre', v
 function crmBuscarCompra(v) { _crmBuscaCompra = v; crmPintar(); crmRefocar('crm-q-compra', v); }
 window.crmFiltrar = crmFiltrar; window.crmSoloWspCambio = crmSoloWspCambio; window.crmBuscar = crmBuscar;
 window.crmProducto = crmProducto; window.crmBuscarCompra = crmBuscarCompra;
+
+// ============================================================
+// CRM paso 2 (07/12/2026): preparar una campaña de WhatsApp (fin de año).
+// Separa "por menor" de "por mayor y taller", deja el registro en tandem.campanas y
+// tandem.campana_envios. "Probar con 5" y "Preparar a todos" SOLO dejan los envíos en cola
+// (estado 'pendiente'); el envío real se activa cuando la plantilla esté aprobada por Meta.
+// ============================================================
+let _crmCamp = { aud: 'menor', personalizados: true, fecha: '', abierta: false };
+const CRM_RX_PERSONAL = /sello|grabad|personaliz|inicial/;
+
+function crmCampPublico() {
+  const mayo = c => c.tipo === 'MAYORISTA' || c.tipo === 'TALLER';
+  return (_crmClientes || []).filter(c => {
+    if (!c.contactable) return false;
+    if (_crmCamp.aud === 'mayor') return mayo(c);
+    if (mayo(c)) return false;
+    if (!_crmCamp.personalizados) return true;
+    return CRM_RX_PERSONAL.test(c.texto) || Object.keys(c.prods).some(n => CRM_RX_PERSONAL.test(crmNorm(n)));
+  });
+}
+
+function crmCampPintar() {
+  const box = document.getElementById('crm-camp');
+  if (!box) return;
+  if (!_crmCamp.abierta) { box.innerHTML = `<button type="button" class="crm-chip" style="width:100%; margin:8px 0;" onclick="crmCampAbrir()">📣 Campaña de WhatsApp (fin de año)</button>`; return; }
+  const n = crmCampPublico().length;
+  const menor = _crmCamp.aud === 'menor';
+  box.innerHTML = `
+    <div class="crm-card" style="border-left-color:#d4a017;">
+      <b>📣 Campaña de fin de año</b>
+      <div style="margin-top:8px; display:flex; gap:6px;">
+        <button type="button" class="crm-chip ${menor ? 'on' : ''}" onclick="crmCampAud('menor')">Por menor</button>
+        <button type="button" class="crm-chip ${menor ? '' : 'on'}" onclick="crmCampAud('mayor')">Mayoristas y talleres</button>
+      </div>
+      ${menor ? `<label style="display:flex; gap:8px; align-items:center; font-size:13px; margin-top:8px;"><input type="checkbox" ${_crmCamp.personalizados ? 'checked' : ''} onchange="crmCampPers(this.checked)" style="width:auto;"> Solo quienes compraron anillos personalizados, sellos o grabados</label>` : ''}
+      <label style="font-size:13px; display:block; margin-top:8px;">Pedidos personalizados hasta el día</label>
+      <input type="date" value="${esc(_crmCamp.fecha)}" onchange="_crmCamp.fecha=this.value" style="width:100%;">
+      <div style="font-size:14px; margin:10px 0;"><b>${n}</b> clientes recibirían este mensaje (ya sin los que no hay que avisar)</div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn" onclick="crmCampPreparar(true)">Probar con 5</button>
+        <button type="button" class="btn" onclick="crmCampPreparar(false)">Preparar envío a los ${n}</button>
+        <button type="button" onclick="crmCampCerrar()">Cerrar</button>
+      </div>
+      <div style="font-size:12px; color:#7a5b00; margin-top:8px;">Por ahora los envíos quedan en cola, no se manda nada hasta que Meta apruebe la plantilla.</div>
+    </div>`;
+}
+function crmCampAbrir() { _crmCamp.abierta = true; crmCampPintar(); }
+function crmCampCerrar() { _crmCamp.abierta = false; crmCampPintar(); }
+function crmCampAud(a) { _crmCamp.aud = a; crmCampPintar(); }
+function crmCampPers(v) { _crmCamp.personalizados = !!v; crmCampPintar(); }
+
+async function crmCampPreparar(prueba) {
+  if (!_crmCamp.fecha) { alert('Primero elegí hasta qué día tomás pedidos personalizados.'); return; }
+  let pub = crmCampPublico();
+  if (!pub.length) { alert('No hay clientes para este público.'); return; }
+  if (prueba) pub = pub.slice(0, 5);
+  const txt = _crmCamp.aud === 'mayor' ? 'mayoristas y talleres' : 'por menor';
+  if (!confirm((prueba ? 'PRUEBA: ' : '') + 'Dejar en cola ' + pub.length + ' mensajes (' + txt + '). Todavía no se envía nada. ¿Seguir?')) return;
+  const { data: camp, error } = await sb.from('campanas').insert({
+    nombre: 'Fin de año ' + (_crmCamp.aud === 'mayor' ? 'mayor y taller' : 'por menor') + (prueba ? ' (prueba)' : ''),
+    audiencia: _crmCamp.aud, fecha_limite: _crmCamp.fecha, estado: 'en_cola'
+  }).select().single();
+  if (error) { alert('No se pudo guardar: ' + error.message); return; }
+  const filas = pub.map(c => ({ campana_id: camp.id, cliente_id: c.id, telefono: c.tel, es_prueba: !!prueba }));
+  for (let i = 0; i < filas.length; i += 200) {
+    const { error: e2 } = await sb.from('campana_envios').insert(filas.slice(i, i + 200));
+    if (e2) { alert('Falló al guardar los envíos: ' + e2.message); return; }
+  }
+  alert('Listo: ' + filas.length + ' mensajes quedaron en cola.');
+}
+window.crmCampAbrir = crmCampAbrir; window.crmCampCerrar = crmCampCerrar; window.crmCampAud = crmCampAud;
+window.crmCampPers = crmCampPers; window.crmCampPreparar = crmCampPreparar; window._crmCamp = _crmCamp;
 
 // ============================================================
 // NUEVO (27/09/2026): pagos fijos que se repiten todos los meses (sindicatos, impuestos,
