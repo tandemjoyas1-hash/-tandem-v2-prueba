@@ -3537,7 +3537,11 @@ async function pantallaEditarSobre(sobreId) {
       <textarea id="es-descripcion" rows="4" style="width:100%; font-size:16px; padding:8px; box-sizing:border-box;">${esc(s.descripcion || '')}</textarea>
 
       <label style="margin-top:12px;">Total del sobre</label>
-      <input type="number" id="es-total" value="${s.precio_total != null ? s.precio_total : ''}" inputmode="decimal">
+      <input type="number" id="es-total" value="${s.precio_total != null ? s.precio_total : ''}" inputmode="decimal" ${esCC ? '' : 'oninput="esSyncSaldo(\'total\')"'}>
+      ${esCC ? '' : `
+      <label style="margin-top:12px;">💲 Saldo a cobrar <span style="font-weight:400;color:#8a8378;">(se calcula solo: total − seña. Si lo cambiás, se ajusta el total; no mueve la caja)</span></label>
+      <input type="number" id="es-saldo" value="${s.precio_total != null ? Math.max(0, Number(s.precio_total) - Number(cobrado || 0)) : ''}" inputmode="decimal" data-cobrado="${Number(cobrado || 0)}" oninput="esSyncSaldo('saldo')">
+      `}
 
       <label style="margin-top:12px;">📅 Fecha de entrega al cliente</label>
       <input type="date" id="es-para-el-dia" value="${s.para_el_dia || ''}">
@@ -3565,7 +3569,7 @@ async function pantallaEditarSobre(sobreId) {
       <div class="lista-sobre" style="margin-top:14px;">
         <div style="font-weight:700;">💰 Seña cobrada hasta ahora: $${cobrado.toLocaleString('es-AR')}</div>
         <label>¿Faltó cargar seña? Agregá acá lo que se cobró (se anota en la caja de HOY)</label>
-        <input type="number" id="es-sena-extra" placeholder="0" inputmode="decimal">
+        <input type="number" id="es-sena-extra" placeholder="0" inputmode="decimal" oninput="esSyncSaldo('total')">
         <label>Medio de pago</label>
         <select id="es-sena-medio">
           <option>EFECTIVO</option>
@@ -3649,6 +3653,21 @@ function elegirClienteEditarSobre(id, nombre) {
   document.getElementById('es-cliente-sugerencias').innerHTML = '';
 }
 window.elegirClienteEditarSobre = elegirClienteEditarSobre;
+
+// (07/12/2026) Editar sobre: el saldo y el total van atados (saldo = total − seña cobrada − seña que se agrega ahora).
+function esSyncSaldo(origen) {
+  const tEl = document.getElementById('es-total'), sEl = document.getElementById('es-saldo');
+  if (!tEl || !sEl) return;
+  const cobrado = Number(sEl.dataset.cobrado) || 0;
+  const extra = Number((document.getElementById('es-sena-extra') || {}).value) || 0;
+  if (origen === 'saldo') {
+    if (sEl.value === '') return;
+    tEl.value = String(Math.round((cobrado + extra + Number(sEl.value)) * 100) / 100);
+  } else {
+    sEl.value = tEl.value === '' ? '' : String(Math.max(0, Math.round((Number(tEl.value) - cobrado - extra) * 100) / 100));
+  }
+}
+window.esSyncSaldo = esSyncSaldo;
 
 async function guardarEdicionSobre(sobreId, numero) {
   const msgBox = document.getElementById('es-msg');
