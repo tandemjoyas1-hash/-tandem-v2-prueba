@@ -331,6 +331,7 @@ function pintarUsuarioActual() {
       <button onclick="pantallaTaller()"><span class="nav-icon">🔨</span><span class="nav-label">TALLER</span></button>
       <button onclick="pantallaListoLista()"><span class="nav-icon">🔄</span><span class="nav-label">REGRESO</span></button>
       <button onclick="pantallaBoletas()"><span class="nav-icon">📦</span><span class="nav-label">BOLETA</span></button>
+      <button onclick="pantallaDatosEnvio()"><span class="nav-icon">📍</span><span class="nav-label">ENVÍOS</span></button>
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaReportes()"><span class="nav-icon">📊</span><span class="nav-label">REPORTES</span></button>' : ''}
       <button onclick="pantallaPagosFijos()" style="position:relative;"><span class="nav-icon">💸</span><span class="nav-label">PAGOS</span><span class="pf-badge" style="position:absolute; top:2px; right:4px; background:#c0392b; color:#fff; border-radius:10px; font-size:10px; padding:1px 5px; ${_pfVencidos ? '' : 'display:none;'}">${_pfVencidos}</span></button>
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaGastos()"><span class="nav-icon">📈</span><span class="nav-label">GASTOS</span></button>' : ''}
@@ -338,6 +339,94 @@ function pintarUsuarioActual() {
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaWhatsappSalida()"><span class="nav-icon">📤</span><span class="nav-label">WHATSAPP</span></button>' : ''}
     </div>`);
 }
+
+
+// ============================================================
+// (07/12/2026) PANTALLA: Datos de envío de un cliente (buscar por nombre o teléfono y copiar la dirección)
+// ============================================================
+let _envTimer = null;
+window._envTextos = [];
+function pantallaDatosEnvio() {
+  render(`${pintarUsuarioActual()}
+    <div class="card">
+      <h1>📍 Datos de envío</h1>
+      <div class="sub">Buscá al cliente por nombre o teléfono y copiá su dirección para confirmarla por WhatsApp.</div>
+      <input type="text" id="env-q" placeholder="Nombre o teléfono del cliente" oninput="envBuscarDebounce()" autocomplete="off" style="margin-top:10px;">
+      <div id="env-res" style="margin-top:10px;"></div>
+    </div>`);
+  setTimeout(() => { const i = document.getElementById('env-q'); if (i) i.focus(); }, 50);
+}
+window.pantallaDatosEnvio = pantallaDatosEnvio;
+function envBuscarDebounce() { clearTimeout(_envTimer); _envTimer = setTimeout(envBuscar, 350); }
+window.envBuscarDebounce = envBuscarDebounce;
+async function envBuscar() {
+  const box = document.getElementById('env-res'); if (!box) return;
+  const q = (document.getElementById('env-q').value || '').trim();
+  if (q.length < 3) { box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="sub">Buscando...</div>';
+  try {
+    let consulta = sb.from('clientes').select('id, nombre, telefono, tipo_cliente').eq('oculto', false);
+    const soloDig = q.replace(/\D/g, '');
+    if (soloDig.length >= 5 && soloDig.length >= q.replace(/\s/g, '').length - 2) {
+      consulta = consulta.ilike('telefono', '%' + soloDig.slice(-8) + '%');
+    } else {
+      q.split(/\s+/).filter(Boolean).forEach(w => { consulta = consulta.ilike('nombre', '%' + w.replace(/[\\%_]/g, m => '\\' + m) + '%'); });
+    }
+    const { data, error } = await consulta.order('nombre').limit(15);
+    if ((document.getElementById('env-q') || {}).value !== undefined && (document.getElementById('env-q').value || '').trim() !== q) return;
+    if (error) { box.innerHTML = '<div class="msg msg-error">' + esc(error.message) + '</div>'; return; }
+    if (!data || !data.length) { box.innerHTML = '<div class="msg msg-error">No encontré ningún cliente con ese dato.</div>'; return; }
+    box.innerHTML = data.map(c => `<button type="button" class="btn btn-outline" style="text-align:left;margin:0 0 6px;" onclick='envVerCliente(${JSON.stringify(c.id)})'>
+      <b>${esc(c.nombre || '')}</b><br><span style="font-size:12px;color:#8a8378;">${esc(c.tipo_cliente || '')}${c.telefono ? ' · ' + esc(c.telefono) : ''}</span></button>`).join('');
+  } catch (e) { box.innerHTML = '<div class="msg msg-error">Error: ' + esc(e.message || String(e)) + '</div>'; }
+}
+window.envBuscar = envBuscar;
+async function envVerCliente(id) {
+  const box = document.getElementById('env-res'); if (!box) return;
+  box.innerHTML = '<div class="sub">Cargando...</div>';
+  const { data: cli } = await sb.from('clientes').select('nombre, telefono, email').eq('id', id).maybeSingle();
+  const { data: filas, error } = await sb.from('sobres')
+    .select('numero, created_at, envio_nombre, envio_provincia, envio_localidad, envio_direccion, envio_cp, envio_telefono, envio_email')
+    .eq('cliente_id', id).not('envio_direccion', 'is', null).neq('envio_direccion', '').order('created_at', { ascending: false }).limit(30);
+  if (error) { box.innerHTML = '<div class="msg msg-error">' + esc(error.message) + '</div>'; return; }
+  // direcciones distintas (la más reciente primero), hasta 3
+  const vistas = new Set(), lista = [];
+  (filas || []).forEach(f => {
+    const k = [f.envio_direccion, f.envio_localidad, f.envio_cp].map(x => String(x || '').trim().toLowerCase()).join('|');
+    if (!vistas.has(k) && lista.length < 3) { vistas.add(k); lista.push(f); }
+  });
+  const volver = '<button type="button" class="btn btn-outline" style="margin-bottom:10px;" onclick="envBuscar()">← Volver a los resultados</button>';
+  const titulo = `<div style="font-weight:700;font-size:18px;margin-bottom:8px;">${esc((cli && cli.nombre) || '')}</div>`;
+  if (!lista.length) {
+    box.innerHTML = volver + titulo + `<div class="msg msg-error">⚠️ Este cliente NO tiene datos de envío cargados.</div>${cli && cli.telefono ? '<div class="sub">Teléfono del cliente: ' + esc(cli.telefono) + '</div>' : ''}`;
+    return;
+  }
+  window._envTextos = lista.map(f => [
+    'Nombre: ' + (f.envio_nombre || ''), 'Dirección: ' + (f.envio_direccion || ''), 'Localidad: ' + (f.envio_localidad || ''),
+    'Provincia: ' + (f.envio_provincia || ''), 'Código postal: ' + (f.envio_cp || ''), 'Teléfono: ' + (f.envio_telefono || ''),
+    f.envio_email ? 'Email: ' + f.envio_email : ''
+  ].filter(Boolean).join('\n'));
+  box.innerHTML = volver + titulo + lista.map((f, i) => {
+    const falta = ['envio_nombre', 'envio_provincia', 'envio_localidad', 'envio_direccion', 'envio_cp', 'envio_telefono'].filter(k => !String(f[k] || '').trim());
+    const fecha = f.created_at ? new Date(f.created_at).toLocaleDateString('es-AR') : '';
+    return `<div class="lista-sobre" style="margin-bottom:10px;">
+      <div style="font-size:12px;color:#8a8378;">${i === 0 ? 'Último envío' : 'Envío anterior'} · sobre ${esc(f.numero)} · ${esc(fecha)}</div>
+      <div style="white-space:pre-wrap;font-size:16px;margin:6px 0;">${esc(window._envTextos[i])}</div>
+      ${falta.length ? '<div class="msg msg-error" style="font-size:13px;">Faltan datos: ' + falta.map(k => k.replace('envio_', '')).join(', ') + '</div>' : ''}
+      <button type="button" class="btn btn-verde" onclick="envCopiar(${i}, this)">📋 Copiar datos</button>
+    </div>`;
+  }).join('');
+}
+window.envVerCliente = envVerCliente;
+async function envCopiar(i, btn) {
+  const texto = window._envTextos[i] || '';
+  let ok = false;
+  try { await navigator.clipboard.writeText(texto); ok = true; } catch (e) {
+    try { const t = document.createElement('textarea'); t.value = texto; document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (e2) {}
+  }
+  if (btn) { btn.textContent = ok ? '✅ Copiado' : '⚠️ No se pudo copiar (seleccionalo a mano)'; setTimeout(() => { btn.textContent = '📋 Copiar datos'; }, 2000); }
+}
+window.envCopiar = envCopiar;
 
 function cerrarSesion() {
   sdCerrar();
