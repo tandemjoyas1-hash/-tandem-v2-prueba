@@ -287,10 +287,34 @@ window.addEventListener('popstate', () => {
   }
 });
 
+// (07/12/2026) Orden de las pestañas según lo que más se usa. Las que no están en la lista van al final, en su orden original.
+const ORDEN_PESTANAS = ['CAJA', 'ENTRADA', 'TALLER', 'RETIRO', 'REGRESO', 'SOBRE', 'ENVÍOS', 'CTA CTE', 'BOLETA', 'VENTA', 'FOTO', 'CATÁLOGO', 'REPORTES', 'PAGOS', 'GASTOS', 'SUELDOS', 'WHATSAPP'];
+function ordenarNavPestanas(html) {
+  try {
+    const cont = document.createElement('div');
+    cont.innerHTML = html;
+    const nav = cont.querySelector('.nav');
+    if (!nav) return html;
+    const botones = [...nav.children];
+    const idx = b => { const l = ((b.querySelector('.nav-label') || {}).textContent || '').trim(); const i = ORDEN_PESTANAS.indexOf(l); return i < 0 ? 999 : i; };
+    botones.map((b, i) => ({ b, i, k: idx(b) })).sort((a, c) => (a.k - c.k) || (a.i - c.i)).forEach(x => nav.appendChild(x.b));
+    return cont.innerHTML;
+  } catch (e) { return html; }
+}
+// (07/12/2026) Contador de uso de pestañas (solo anota qué botón del menú se toca; sirve para ordenar el menú).
+document.addEventListener('click', ev => {
+  try {
+    const b = ev.target.closest && ev.target.closest('.nav button');
+    if (!b || !usuarioActual) return;
+    const l = ((b.querySelector('.nav-label') || {}).textContent || '').trim();
+    if (l) sb.rpc('registrar_uso_pestana', { p_usuario: usuarioActual.nombre, p_pestana: l }).then(() => {}, () => {});
+  } catch (e) {}
+}, true);
+
 function pintarUsuarioActual() {
   if (!usuarioActual) return '';
   pfRefrescarBadge();
-  return `
+  return ordenarNavPestanas(`
     <div class="usuario-actual">
       <span>👤 <strong>${usuarioActual.nombre}</strong> (${usuarioActual.rol})</span>
       <button onclick="cerrarSesion()">Cambiar</button>
@@ -312,7 +336,7 @@ function pintarUsuarioActual() {
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaGastos()"><span class="nav-icon">📈</span><span class="nav-label">GASTOS</span></button>' : ''}
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaSueldos()"><span class="nav-icon">🔒</span><span class="nav-label">SUELDOS</span></button>' : ''}
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaWhatsappSalida()"><span class="nav-icon">📤</span><span class="nav-label">WHATSAPP</span></button>' : ''}
-    </div>`;
+    </div>`);
 }
 
 function cerrarSesion() {
