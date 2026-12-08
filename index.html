@@ -9605,6 +9605,7 @@ async function pwCargar(estado) {
       </div>
       ${items}
       ${p.texto_libre ? `<div style="margin-top:6px; padding:8px; background:#fff8e1; border-radius:6px; font-size:14px; white-space:pre-wrap;">📝 ${esc(p.texto_libre)}</div>` : ''}
+      ${p.nota ? `<div style="margin-top:6px; padding:8px; background:#e8f0fe; border-radius:6px; font-size:14px; white-space:pre-wrap;">💬 <b>Nota del cliente (no va al sobre):</b> ${esc(p.nota)}</div>` : ''}
       ${(p.fotos || []).length ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">${p.fotos.map((f, k) => `<img src="${f}" onclick="pwVerFoto('${p.id}', ${k})" style="width:90px; height:90px; object-fit:cover; border-radius:8px; cursor:pointer;">`).join('')}</div>` : ''}
       <div style="margin-top:6px; font-weight:700;">${Number(p.total_catalogo) > 0 ? 'Catálogo: ' + PW_PRECIO_FMT(p.total_catalogo) : ''}${(p.texto_libre || (p.fotos || []).length) ? (Number(p.total_catalogo) > 0 ? ' + ' : '') + 'pedido libre: precio a confirmar' : ''}${p.sobre_numero ? ' · Sobre ' + esc(p.sobre_numero) : ''}</div>
       ${estadoPW(p)}
@@ -9720,8 +9721,13 @@ function ptPintar() {
       <input type="date" id="pt-fecha" min="${fechaHoyISO()}" style="margin-top:8px;">
     </div>
     <div class="card" style="margin:12px;">
+      <div style="font-weight:700; font-size:16px;">3. ¿Una nota o consulta para nosotros? (opcional)</div>
+      <small>Esto no va en el pedido: es solo para que lo leamos nosotros.</small>
+      <textarea id="pt-nota" rows="2" placeholder="Ej: ¿tienen stock de cadenas? Pasame el CBU" style="width:100%; box-sizing:border-box; font-size:16px; padding:10px; margin-top:8px; font-family:inherit;"></textarea>
+    </div>
+    <div class="card" style="margin:12px;">
       <details>
-        <summary style="font-weight:700; font-size:16px; cursor:pointer;">3. ¿Querés elegir del catálogo? (opcional)</summary>
+        <summary style="font-weight:700; font-size:16px; cursor:pointer;">4. ¿Querés elegir del catálogo? (opcional)</summary>
         <small style="display:block; margin-top:6px;">Estos productos van con su precio. Lo que pidas arriba lo cotizamos nosotros.</small>
         <input type="text" id="pt-buscar" placeholder="Buscar: código o descripción" oninput="ptFiltrar()" autocomplete="off" style="margin-top:8px;">
         <select id="pt-cat" onchange="ptFiltrar()" style="margin-top:8px;"><option value="">Todas las categorías</option>${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
@@ -9818,9 +9824,10 @@ async function ptEnviar() {
   const items = Object.keys(_pt.items).map(id => ({ id, cant: _pt.items[id] }));
   const texto = document.getElementById('pt-libre').value.trim();
   const fecha = document.getElementById('pt-fecha').value || null;
-  if (!items.length && !texto && !_pt.adj.length) { msg.innerHTML = '<div class="msg msg-error">Escribí qué necesitás, sumá una foto o elegí algo del catálogo.</div>'; return; }
+  const nota = (document.getElementById('pt-nota').value || '').trim();
+  if (!items.length && !texto && !_pt.adj.length && !nota) { msg.innerHTML = '<div class="msg msg-error">Escribí qué necesitás, sumá una foto o elegí algo del catálogo.</div>'; return; }
   btn.disabled = true; btn.textContent = 'Enviando…';
-  const { error } = await sb.rpc('portal_enviar_pedido', { p_token: _pt.token, p_items: items, p_texto: texto, p_fecha: fecha, p_fotos: _pt.adj });
+  const { error } = await sb.rpc('portal_enviar_pedido', { p_token: _pt.token, p_items: items, p_texto: texto, p_fecha: fecha, p_fotos: _pt.adj, p_nota: (document.getElementById('pt-nota').value || '').trim() });
   if (error) { btn.disabled = false; btn.textContent = 'Enviar pedido'; msg.innerHTML = '<div class="msg msg-error">No se pudo enviar. Probá de nuevo o escribinos por WhatsApp.</div>'; return; }
   app.innerHTML = `<div class="card" style="text-align:center; padding:40px 18px; max-width:520px; margin:20px auto;"><div style="font-family:Georgia,serif; font-size:30px; font-weight:700; letter-spacing:2px;">TANDEM</div><div style="font-size:44px; margin:18px 0 6px;">✅</div><div style="font-size:20px; font-weight:700;">¡Recibimos tu pedido!</div><p style="color:#555;">Lo revisamos y te confirmamos por WhatsApp.</p></div>`;
 }
