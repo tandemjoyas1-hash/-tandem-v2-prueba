@@ -9605,7 +9605,8 @@ async function pwCargar(estado) {
       </div>
       ${items}
       ${p.texto_libre ? `<div style="margin-top:6px; padding:8px; background:#fff8e1; border-radius:6px; font-size:14px; white-space:pre-wrap;">📝 ${esc(p.texto_libre)}</div>` : ''}
-      <div style="margin-top:6px; font-weight:700;">Catálogo: ${PW_PRECIO_FMT(p.total_catalogo)}${p.sobre_numero ? ' · Sobre ' + esc(p.sobre_numero) : ''}</div>
+      ${(p.fotos || []).length ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">${p.fotos.map((f, k) => `<img src="${f}" onclick="pwVerFoto('${p.id}', ${k})" style="width:90px; height:90px; object-fit:cover; border-radius:8px; cursor:pointer;">`).join('')}</div>` : ''}
+      <div style="margin-top:6px; font-weight:700;">${Number(p.total_catalogo) > 0 ? 'Catálogo: ' + PW_PRECIO_FMT(p.total_catalogo) : ''}${(p.texto_libre || (p.fotos || []).length) ? (Number(p.total_catalogo) > 0 ? ' + ' : '') + 'pedido libre: precio a confirmar' : ''}${p.sobre_numero ? ' · Sobre ' + esc(p.sobre_numero) : ''}</div>
       ${estadoPW(p)}
     </div>`;
   }).join('');
@@ -9619,6 +9620,15 @@ function estadoPW(p) {
 }
 window.pwCargar = pwCargar;
 
+function pwVerFoto(id, k) {
+  const p = _pwLista.find(x => x.id === id); if (!p) return;
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,.85); z-index:9999; display:flex; align-items:center; justify-content:center; padding:10px;';
+  ov.onclick = () => ov.remove();
+  ov.innerHTML = `<img src="${p.fotos[k]}" style="max-width:100%; max-height:100%; border-radius:8px;">`;
+  document.body.appendChild(ov);
+}
+window.pwVerFoto = pwVerFoto;
 async function pwDescartar(id) {
   if (!confirm('¿Descartar este pedido? Queda guardado en "Descartados".')) return;
   await sb.rpc('pedidos_web_cambiar_estado', { p_id: id, p_estado: 'DESCARTADO', p_usuario: (usuarioActual && usuarioActual.nombre) || '' });
@@ -9638,6 +9648,8 @@ async function pwConvertir(id) {
   const t = document.getElementById('ne-trabajo');
   t.value = lineas.join('\n'); autoCrecerTexto(t);
   document.getElementById('ne-item-precio-0').value = Math.round(Number(p.total_catalogo) || 0) || '';
+  window._fotosReferenciaLista = [];
+  try { (p.fotos || []).forEach(d => window._fotosReferenciaLista.push({ dataURL: d, etiqueta: '' })); if ((p.fotos || []).length) pintarPreviewFotoReferencia(); } catch (e) {}
   recalcularTotalItems();
   if (p.fecha_para && p.fecha_para >= fechaHoyISO()) { document.getElementById('ne-para-el-dia').value = p.fecha_para; _fechaEntregaManual = true; mostrarFechaTaller(); }
   window._pedidoWebEnCurso = id;
@@ -9677,10 +9689,10 @@ async function pwCopiarLink(clienteId, nombre) {
 window.pwCopiarLink = pwCopiarLink;
 
 // ---------- Lado de la mayorista (página pública con link personal) ----------
-let _pt = { token: '', nombre: '', tipo: '', cat: [], items: {}, fotos: {}, filtro: '', categoria: '' };
+let _pt = { token: '', nombre: '', tipo: '', cat: [], items: {}, fotos: {}, filtro: '', categoria: '', adj: [] };
 
 async function pantallaPortalMayorista(token) {
-  _pt = { token, nombre: '', tipo: '', cat: [], items: {}, fotos: {}, filtro: '', categoria: '' };
+  _pt = { token, nombre: '', tipo: '', cat: [], items: {}, fotos: {}, filtro: '', categoria: '', adj: [] };
   app.innerHTML = `<div class="card" style="text-align:center; padding-top:30px;"><p>Cargando…</p></div>`;
   const [{ data: cli }, { data: cat }] = await Promise.all([sb.rpc('portal_cliente', { p_token: token }), sb.rpc('portal_catalogo', { p_token: token })]);
   if (!cli || !cli[0]) { app.innerHTML = `<div class="card" style="text-align:center; padding:34px 16px;"><div style="font-family:Georgia,serif; font-size:30px; font-weight:700; letter-spacing:2px;">TANDEM</div><p style="margin-top:20px;">Este link no es válido. Pedile uno nuevo al local por WhatsApp.</p></div>`; return; }
@@ -9696,20 +9708,29 @@ function ptPintar() {
       <div style="font-size:14px; color:#e6ddc6; margin-top:4px;">Armá tu pedido. Lo revisamos y te confirmamos por WhatsApp.</div>
     </div>
     <div class="card" style="margin:12px;">
-      <div style="font-weight:700; font-size:16px;">1. Elegí del catálogo</div>
-      <input type="text" id="pt-buscar" placeholder="Buscar: código o descripción" oninput="ptFiltrar()" autocomplete="off" style="margin-top:8px;">
-      <select id="pt-cat" onchange="ptFiltrar()" style="margin-top:8px;"><option value="">Todas las categorías</option>${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
-      <div id="pt-lista" style="margin-top:10px;"></div>
+      <div style="font-weight:700; font-size:18px;">1. Contanos qué necesitás</div>
+      <small>Escribilo como quieras: cantidades, medidas, material, para quién es. Si tenés una foto o modelo, sumala.</small>
+      <textarea id="pt-libre" rows="6" placeholder="Ej: 20 anillos lisos de acero talle 14, y un dije de corazón en plata como el de la foto" style="width:100%; box-sizing:border-box; font-size:16px; padding:10px; margin-top:8px; font-family:inherit;"></textarea>
+      <input type="file" id="pt-foto-in" accept="image/*" multiple style="display:none;" onchange="ptAgregarFotos()">
+      <button type="button" class="btn btn-outline" style="margin-top:8px;" onclick="document.getElementById('pt-foto-in').click()">📷 Agregar foto (podés sumar varias)</button>
+      <div id="pt-fotos" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;"></div>
     </div>
     <div class="card" style="margin:12px;">
-      <div style="font-weight:700; font-size:16px;">2. ¿Algo que no esté en el catálogo?</div>
-      <textarea id="pt-libre" rows="3" placeholder="Escribí acá lo que necesitás" style="width:100%; box-sizing:border-box; font-size:16px; padding:10px; margin-top:8px; font-family:inherit;"></textarea>
-      <div style="font-weight:700; font-size:16px; margin-top:14px;">3. ¿Para cuándo lo necesitás?</div>
+      <div style="font-weight:700; font-size:16px;">2. ¿Para cuándo lo necesitás?</div>
       <input type="date" id="pt-fecha" min="${fechaHoyISO()}" style="margin-top:8px;">
     </div>
     <div class="card" style="margin:12px;">
+      <details>
+        <summary style="font-weight:700; font-size:16px; cursor:pointer;">3. ¿Querés elegir del catálogo? (opcional)</summary>
+        <small style="display:block; margin-top:6px;">Estos productos van con su precio. Lo que pidas arriba lo cotizamos nosotros.</small>
+        <input type="text" id="pt-buscar" placeholder="Buscar: código o descripción" oninput="ptFiltrar()" autocomplete="off" style="margin-top:8px;">
+        <select id="pt-cat" onchange="ptFiltrar()" style="margin-top:8px;"><option value="">Todas las categorías</option>${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
+        <div id="pt-lista" style="margin-top:10px;"></div>
+      </details>
+    </div>
+    <div class="card" style="margin:12px;">
       <div style="display:flex; justify-content:space-between; font-size:15px;"><span id="pt-resumen">Sin productos del catálogo</span><b id="pt-total"></b></div>
-      <small>El pedido libre se cotiza aparte. El total final te lo confirmamos nosotros.</small>
+      <small>Lo que pediste por escrito o con foto va con <b>precio a confirmar</b>: te lo pasamos por WhatsApp.</small>
       <button type="button" class="btn btn-oro" id="pt-enviar" style="margin-top:12px; padding:16px; font-size:17px;" onclick="ptEnviar()">Enviar pedido</button>
       <div id="pt-msg"></div>
       <small style="display:block; text-align:center; margin-top:8px;">Todavía no es una compra: lo revisamos y te escribimos.</small>
@@ -9763,17 +9784,43 @@ function ptResumen() {
   let u = 0, t = 0;
   Object.keys(_pt.items).forEach(id => { const p = _pt.cat.find(x => x.id === id); if (p) { u += _pt.items[id]; t += _pt.items[id] * Number(p.precio); } });
   const r = document.getElementById('pt-resumen'), tt = document.getElementById('pt-total');
-  if (r) r.textContent = u ? u + ' unidades del catálogo' : 'Sin productos del catálogo';
+  if (r) r.textContent = u ? u + ' unidades del catálogo' : 'Total del catálogo: sin productos elegidos';
   if (tt) tt.textContent = u ? PW_PRECIO_FMT(t) : '';
 }
+function ptReducirFoto(file) {
+  return new Promise(res => {
+    const fr = new FileReader();
+    fr.onload = () => { const im = new Image(); im.onload = () => {
+      const m = 1100, k = Math.min(1, m / Math.max(im.width, im.height));
+      const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.72));
+    }; im.onerror = () => res(null); im.src = fr.result; };
+    fr.onerror = () => res(null); fr.readAsDataURL(file);
+  });
+}
+async function ptAgregarFotos() {
+  const inp = document.getElementById('pt-foto-in');
+  for (const f of Array.from(inp.files)) {
+    if (_pt.adj.length >= 5) break;
+    const d = await ptReducirFoto(f); if (d) _pt.adj.push(d);
+  }
+  inp.value = ''; ptPintarFotos();
+}
+window.ptAgregarFotos = ptAgregarFotos;
+function ptPintarFotos() {
+  const b = document.getElementById('pt-fotos'); if (!b) return;
+  b.innerHTML = _pt.adj.map((d, i) => `<div style="position:relative;"><img src="${d}" style="width:84px; height:84px; object-fit:cover; border-radius:8px;"><button type="button" onclick="ptQuitarFoto(${i})" aria-label="Quitar foto" style="position:absolute; top:-6px; right:-6px; width:24px; height:24px; border-radius:50%; border:none; background:#c62828; color:#fff;">×</button></div>`).join('');
+}
+function ptQuitarFoto(i) { _pt.adj.splice(i, 1); ptPintarFotos(); }
+window.ptQuitarFoto = ptQuitarFoto;
 async function ptEnviar() {
   const btn = document.getElementById('pt-enviar'), msg = document.getElementById('pt-msg');
   const items = Object.keys(_pt.items).map(id => ({ id, cant: _pt.items[id] }));
   const texto = document.getElementById('pt-libre').value.trim();
   const fecha = document.getElementById('pt-fecha').value || null;
-  if (!items.length && !texto) { msg.innerHTML = '<div class="msg msg-error">Elegí algún producto o escribí qué necesitás.</div>'; return; }
+  if (!items.length && !texto && !_pt.adj.length) { msg.innerHTML = '<div class="msg msg-error">Escribí qué necesitás, sumá una foto o elegí algo del catálogo.</div>'; return; }
   btn.disabled = true; btn.textContent = 'Enviando…';
-  const { error } = await sb.rpc('portal_enviar_pedido', { p_token: _pt.token, p_items: items, p_texto: texto, p_fecha: fecha });
+  const { error } = await sb.rpc('portal_enviar_pedido', { p_token: _pt.token, p_items: items, p_texto: texto, p_fecha: fecha, p_fotos: _pt.adj });
   if (error) { btn.disabled = false; btn.textContent = 'Enviar pedido'; msg.innerHTML = '<div class="msg msg-error">No se pudo enviar. Probá de nuevo o escribinos por WhatsApp.</div>'; return; }
   app.innerHTML = `<div class="card" style="text-align:center; padding:40px 18px; max-width:520px; margin:20px auto;"><div style="font-family:Georgia,serif; font-size:30px; font-weight:700; letter-spacing:2px;">TANDEM</div><div style="font-size:44px; margin:18px 0 6px;">✅</div><div style="font-size:20px; font-weight:700;">¡Recibimos tu pedido!</div><p style="color:#555;">Lo revisamos y te confirmamos por WhatsApp.</p></div>`;
 }
