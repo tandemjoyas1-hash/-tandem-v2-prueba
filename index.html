@@ -276,6 +276,7 @@ function render(html) {
   }
   app.innerHTML = html;
   if (document.getElementById('pw-boton-box')) refrescarBotonPedidosWeb();
+  if (document.getElementById('cm-box')) cargarCotizacionMetales();
 }
 
 window.addEventListener('popstate', () => {
@@ -830,6 +831,7 @@ function pantallaNuevaEntrada() {
       <h1>📥 Entrada</h1>
       <div class="sub">Cargar un sobre nuevo</div>
       <div id="pw-boton-box"></div>
+      <div id="cm-box"></div>
 
       <label>Foto de referencia del cliente (opcional — podés agregar varias: mesa, laterales, etc.)</label>
       <input type="file" id="ne-foto-ref" accept="image/*" style="display:none;" onchange="adjuntarFotoReferencia()">
@@ -9536,6 +9538,68 @@ async function guardarVentaDirecta() {
   _clienteIdVentaDirecta = null;
 }
 window.guardarVentaDirecta = guardarVentaDirecta;
+
+// ---------- Cotización de metales (Oro 18kts, Oro bajo, Granalla) — 09/12/2026 ----------
+let _cmEditando = false;
+async function cargarCotizacionMetales() {
+  const box = document.getElementById('cm-box');
+  if (!box) return;
+  const { data, error } = await sb.rpc('cotizacion_metales_listar');
+  const b = document.getElementById('cm-box');
+  if (!b || error) return;
+  const fmt = n => (n === null || n === undefined) ? '—' : '$ ' + Number(n).toLocaleString('es-AR');
+  const cuando = x => x ? new Date(x).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  const fechas = (data || []).filter(m => m.actualizado_at).map(m => m.actualizado_at).sort();
+  const ultima = fechas.length ? fechas[fechas.length - 1] : null;
+  const hoy = ultima && new Date(ultima).toDateString() === new Date().toDateString();
+  b.innerHTML = `<div style="background:#fff8e1; border:1px solid #e6d28a; border-radius:10px; padding:10px 12px; margin:10px 0;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div style="font-weight:700;">🪙 Cotización de metales <span style="font-weight:400; font-size:12px; color:#8a6d00;">(por gramo)</span></div>
+      <button type="button" class="btn btn-outline" style="width:auto; margin:0; padding:6px 12px; font-size:13px;" onclick="cmEditar()">✏️ Actualizar</button>
+    </div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px;">
+      ${(data || []).map(m => `<div style="flex:1; min-width:92px; background:#fff; border-radius:8px; padding:8px; text-align:center;">
+        <div style="font-size:12px; color:#6a6a6a;">${esc(m.nombre)}</div>
+        <div style="font-size:18px; font-weight:700;">${fmt(m.precio)}</div>
+      </div>`).join('')}
+    </div>
+    <div style="font-size:12px; margin-top:6px; color:${hoy ? '#4a7c59' : '#c62828'};">${ultima ? (hoy ? '✅ Actualizada hoy' : '⚠️ Última actualización: ' + cuando(ultima) + ' — falta actualizar hoy') : '⚠️ Todavía no se cargó ninguna cotización'}${ultima ? ' (' + cuando(ultima) + ')' : ''}</div>
+    <div id="cm-edit"></div>
+  </div>`;
+  window._cmDatos = data || [];
+}
+window.cargarCotizacionMetales = cargarCotizacionMetales;
+
+function cmEditar() {
+  const e = document.getElementById('cm-edit');
+  if (!e) return;
+  if (e.innerHTML) { e.innerHTML = ''; return; }
+  e.innerHTML = `<div style="margin-top:10px; padding-top:10px; border-top:1px dashed #e6d28a;">
+    <small>Cargá lo que te pasaron hoy. Solo se guardan los que completes.</small>
+    ${(window._cmDatos || []).map(m => `<div style="display:flex; align-items:center; gap:8px; margin-top:6px;">
+      <span style="width:90px; font-size:14px;">${esc(m.nombre)}</span>
+      <input type="number" inputmode="decimal" id="cm-in-${m.metal}" placeholder="${m.precio !== null && m.precio !== undefined ? m.precio : '$ por gramo'}" style="flex:1; margin:0;">
+    </div>`).join('')}
+    <button type="button" class="btn btn-verde" style="margin-top:10px;" onclick="cmGuardar()">Guardar cotización</button>
+    <div id="cm-msg"></div>
+  </div>`;
+}
+window.cmEditar = cmEditar;
+
+async function cmGuardar() {
+  const quien = (usuarioActual && usuarioActual.nombre) || '';
+  let n = 0;
+  for (const m of (window._cmDatos || [])) {
+    const v = document.getElementById('cm-in-' + m.metal);
+    if (!v || v.value === '') continue;
+    const { error } = await sb.rpc('cotizacion_metales_guardar', { p_metal: m.metal, p_precio: Number(v.value), p_usuario: quien });
+    if (error) { document.getElementById('cm-msg').innerHTML = '<div class="msg msg-error">No se pudo guardar: ' + esc(error.message) + '</div>'; return; }
+    n++;
+  }
+  if (!n) { document.getElementById('cm-msg').innerHTML = '<div class="msg msg-error">Completá al menos un valor.</div>'; return; }
+  cargarCotizacionMetales();
+}
+window.cmGuardar = cmGuardar;
 
 // ============================================================
 // PEDIDOS WEB (portal de mayoristas/talleres) — 07/12/2026
