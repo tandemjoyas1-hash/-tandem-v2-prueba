@@ -9561,6 +9561,7 @@ async function cargarCotizacionMetales() {
       ${(data || []).map(m => `<div style="flex:1; min-width:70px; background:#fff; border-radius:6px; padding:5px; text-align:center;">
         <div style="font-size:10px; color:#6a6a6a;">${esc(m.nombre)}</div>
         <div style="font-size:13px; font-weight:700;">${fmt(m.precio)}</div>
+        <div style="font-size:10px; color:#6a6a6a;">${m.actualizado_at ? '📅 ' + cuando(m.actualizado_at) : 'sin cargar'}</div>
       </div>`).join('')}
     </div>
     <div style="font-size:10px; margin-top:4px; color:${hoy ? '#4a7c59' : '#c62828'};">${ultima ? (hoy ? '✅ Actualizada hoy' : '⚠️ Última actualización: ' + cuando(ultima) + ' — falta actualizar hoy') : '⚠️ Todavía no se cargó ninguna cotización'}${ultima ? ' (' + cuando(ultima) + ')' : ''}</div>
