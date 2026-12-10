@@ -4401,7 +4401,7 @@ async function marcarListoLote() {
   for (const numero of numeros) {
     const { data: sobre } = await sb
       .from('sobres')
-      .select('id, baja_taller, salida_taller_at, listo, fecha_salida')
+      .select('id, baja_taller, salida_taller_at, listo, fecha_salida, canal')
       .eq('numero', normalizarSobre(numero))
       .maybeSingle();
 
@@ -4411,6 +4411,7 @@ async function marcarListoLote() {
     if (sobre.listo) { errores.push(numero + ' (ya estaba listo)'); continue; }
     const chequeo = chequeoListoSeguro(sobre, numero);
     if (!chequeo.ok) { errores.push(numero + ' (' + chequeo.motivo + ')'); continue; }
+    if (sobre.canal === 'REDES_ENVIO' && !(await sobreTieneFotoTerminado(sobre.id))) { errores.push(numero + ' (es con envío y falta la foto de cómo quedó: marcalo de a uno para sacarla)'); continue; }
 
     const { error } = await sb.from('sobres').update({
       listo: new Date().toISOString(), controlado_por: usuarioActual.nombre
@@ -4494,6 +4495,78 @@ function toggleItems(sobreId) {
 }
 window.toggleItems = toggleItems;
 
+// ============================================================
+// (10/12/2026) FOTO DEL TRABAJO TERMINADO — pedidos con ENVÍO
+// Los pedidos con envío no pasan por el local: el cliente confía en la foto de cómo quedó.
+// La foto se guarda en tandem.fotos_sobre con la etiqueta "Trabajo terminado" y el aviso
+// de WhatsApp "pedido listo" (plantilla *_foto) la manda en el encabezado del mensaje.
+// ============================================================
+const ETIQUETA_FOTO_TERMINADO = 'Trabajo terminado';
+
+async function sobreTieneFotoTerminado(sobreId) {
+  const { data } = await sb.from('fotos_sobre').select('id').eq('sobre_id', sobreId).eq('etiqueta', ETIQUETA_FOTO_TERMINADO).limit(1);
+  return !!(data && data.length > 0);
+}
+
+// WhatsApp acepta imágenes de hasta 5 MB: se reduce a JPEG de máx. 1600 px antes de subirla.
+function archivoABlobFoto(archivo) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(archivo);
+    const img = new Image();
+    img.onload = () => {
+      const MAX_LADO = 1600;
+      let { width, height } = img;
+      if (width > MAX_LADO || height > MAX_LADO) {
+        if (width >= height) { height = Math.round(height * MAX_LADO / width); width = MAX_LADO; }
+        else { width = Math.round(width * MAX_LADO / height); height = MAX_LADO; }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(b => { URL.revokeObjectURL(url); b ? resolve(b) : reject(new Error('No se pudo preparar la foto')); }, 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo leer la imagen')); };
+    img.src = url;
+  });
+}
+
+async function subirFotoTerminado(sobreId, archivo) {
+  const blob = await archivoABlobFoto(archivo);
+  const nombreArchivo = `${sobreId}/${Date.now()}_${Math.random().toString(36).slice(2,8)}_terminado.jpg`;
+  const { error: errSub } = await sb.storage.from('fotos-sobres').upload(nombreArchivo, blob, { contentType: 'image/jpeg' });
+  if (errSub) throw errSub;
+  const { data: urlData } = sb.storage.from('fotos-sobres').getPublicUrl(nombreArchivo);
+  const { error: errIns } = await sb.from('fotos_sobre').insert({ sobre_id: sobreId, url: urlData.publicUrl, path: nombreArchivo, etiqueta: ETIQUETA_FOTO_TERMINADO });
+  if (errIns) throw errIns;
+  await sb.from('historial_sobres').insert({ sobre_id: sobreId, evento: 'FOTO TERMINADO', detalle: 'Foto del trabajo terminado cargada por ' + usuarioActual.nombre });
+}
+
+// Desde "Listo": sube la foto y sigue con el cambio de estado.
+async function subirFotoTerminadoYListo(sobreId, numero, input) {
+  const msgBox = document.getElementById('msg-' + sobreId);
+  const archivo = input.files && input.files[0];
+  if (!archivo) return;
+  msgBox.innerHTML = `<div class="msg">Subiendo la foto...</div>`;
+  try { await subirFotoTerminado(sobreId, archivo); }
+  catch (e) { msgBox.innerHTML = `<div class="msg msg-error">No se pudo subir la foto: ${esc(e.message || String(e))}</div>`; return; }
+  await marcarListo(sobreId, numero);
+}
+window.subirFotoTerminadoYListo = subirFotoTerminadoYListo;
+
+// Desde el detalle del sobre: solo sube la foto y refresca.
+async function subirFotoTerminadoDetalle(sobreId, input) {
+  const msgBox = document.getElementById('ft-detalle-msg');
+  const archivo = input.files && input.files[0];
+  if (!archivo) return;
+  if (msgBox) msgBox.innerHTML = `<div class="msg">Subiendo la foto...</div>`;
+  try { await subirFotoTerminado(sobreId, archivo); }
+  catch (e) { if (msgBox) msgBox.innerHTML = `<div class="msg msg-error">No se pudo subir la foto: ${esc(e.message || String(e))}</div>`; return; }
+  buscarSobreDetalle();
+}
+window.subirFotoTerminadoDetalle = subirFotoTerminadoDetalle;
+
 async function marcarListo(sobreId, numero) {
   const msgBox = document.getElementById('msg-' + sobreId);
   const retorno = document.getElementById('retorno-' + sobreId).checked;
@@ -4552,6 +4625,18 @@ async function marcarListo(sobreId, numero) {
   if (estadoTaller) {
     const chequeo = chequeoListoSeguro(estadoTaller, numero);
     if (!chequeo.ok) { msgBox.innerHTML = `<div class="msg msg-error">⚠️ Sobre ${numero}: ${chequeo.motivo}.</div>`; return; }
+  }
+  // (10/12/2026) Pedido con envío: no pasa a "Listo" sin la foto de cómo quedó (se le manda al cliente).
+  const { data: sobreCanalFT } = await sb.from('sobres').select('canal').eq('id', sobreId).single();
+  if (sobreCanalFT && sobreCanalFT.canal === 'REDES_ENVIO' && !(await sobreTieneFotoTerminado(sobreId))) {
+    msgBox.innerHTML = `
+      <div class="msg msg-error">📸 Es un pedido con envío: falta la foto de cómo quedó. Se le manda al cliente junto con el aviso de WhatsApp.</div>
+      <input type="file" id="ft-camara-${sobreId}" accept="image/*" capture="environment" style="display:none;" onchange="subirFotoTerminadoYListo('${sobreId}', '${numero}', this)">
+      <button type="button" class="btn btn-oro" style="margin-top:8px;" onclick="document.getElementById('ft-camara-${sobreId}').click()">📸 Sacar foto y marcar listo</button>
+      <input type="file" id="ft-galeria-${sobreId}" accept="image/*" style="display:none;" onchange="subirFotoTerminadoYListo('${sobreId}', '${numero}', this)">
+      <button type="button" class="btn btn-outline" style="margin-top:8px;" onclick="document.getElementById('ft-galeria-${sobreId}').click()">🖼️ Elegir foto de la galería</button>
+    `;
+    return;
   }
   const { data: chequeoDU } = await sb.from('sobres').select('diseno_unico, foto_catalogo_ok').eq('id', sobreId).single();
   if (chequeoDU && chequeoDU.diseno_unico && !chequeoDU.foto_catalogo_ok) {
@@ -5814,7 +5899,16 @@ async function buscarSobreDetalle() {
 
   const galeriaFotos = (() => {
   window._fotosPendientes = [];
-  return `
+  const tieneFotoTerminado = (fotosExtra || []).some(f => (f.etiqueta || '').trim() === ETIQUETA_FOTO_TERMINADO);
+  const bloqueFotoTerminado = (s.canal === 'REDES_ENVIO') ? `
+    <div style="border:2px solid ${tieneFotoTerminado ? '#4a7c59' : '#c98a1b'}; border-radius:10px; padding:10px; margin:10px 0; background:${tieneFotoTerminado ? '#eef6ee' : '#fff7e6'};">
+      <div style="font-weight:700;">📸 Foto del trabajo terminado (para el cliente) ${tieneFotoTerminado ? '✅ cargada' : '⚠️ falta'}</div>
+      <div style="font-size:12px; color:#6b6558; margin:4px 0 8px;">Se manda por WhatsApp junto con el aviso de "pedido listo".</div>
+      <input type="file" id="ft-detalle-camara" accept="image/*" capture="environment" style="display:none;" onchange="subirFotoTerminadoDetalle('${s.id}', this)">
+      <button type="button" class="btn btn-oro" style="width:auto; display:inline-block; padding:10px 18px; font-size:14px;" onclick="document.getElementById('ft-detalle-camara').click()">📸 ${tieneFotoTerminado ? 'Sacar otra foto' : 'Sacar foto de cómo quedó'}</button>
+      <div id="ft-detalle-msg"></div>
+    </div>` : '';
+  return bloqueFotoTerminado + `
     <div id="bs-galeria-fotos" style="display:flex; flex-wrap:wrap; gap:10px; margin:10px 0;">
       ${(fotosExtra || []).map(f => `
         <div style="width:100px;">
