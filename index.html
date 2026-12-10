@@ -4801,7 +4801,7 @@ async function soloCobrar(boton, sobreId, numero, saldo, tipoCliente) {
   const aviso = document.getElementById('ctl-aviso-' + sobreId);
   const medioPago = document.getElementById('medio-' + sobreId).value;
   const error = t => { aviso.innerHTML = `<div class="msg msg-error">⚠️ ${t}</div>`; };
-  if (medioPago === 'CUENTA CORRIENTE') return error('Elegí arriba cómo pagó (no cuenta corriente).');
+  if (medioPago === 'CUENTA CORRIENTE' || medioPago === 'SIN CARGO' || !medioPago) return error('Elegí arriba con qué medio pagó (no cuenta corriente ni sin cargo).');
   const tipoProducto = await tipoProductoDeSobre(sobreId);
   if (!tipoProducto) return error('Este pedido no tiene tipo de producto: cobralo desde "Pago parcial".');
   if (!confirm('¿Cobrar $' + saldo.toLocaleString('es-AR') + ' en ' + medioPago + ' y dejar el pedido ' + numero + ' PENDIENTE de entrega?')) return;
@@ -4824,13 +4824,16 @@ function filaRetiro(s, pagadoPorSobre) {
   const total = Number(s.precio_total) || 0;
   const pagado = pagadoPorSobre[s.id] || 0;
   const saldo = Math.max(0, total - pagado);
+  const esMayTaller = ['MAYORISTA', 'TALLER'].includes(s.tipo_cliente);
   return `
     <div class="lista-sobre" id="fila-${s.id}">
       <div class="nro">#${s.numero}</div>
       <div class="cli">${s.clientes ? s.clientes.nombre : '(sin cliente)'}</div>
       <div class="desc">${s.descripcion || ''}</div>
       <div style="font-weight:700; margin-bottom:8px;">Saldo: $${saldo.toLocaleString('es-AR')}</div>
-      <select id="medio-${s.id}">
+      ${esMayTaller ? '<div style="font-size:13px; font-weight:700; margin-bottom:4px;">¿Pagó, va a cuenta o sin cargo? (obligatorio)</div>' : ''}
+      <select id="medio-${s.id}" ${esMayTaller ? `onchange="document.getElementById('motivo-${s.id}').style.display = this.value === 'SIN CARGO' ? 'block' : 'none'"` : ''}>
+        ${esMayTaller ? '<option value="">— Elegí: pagó (medio) / a cuenta / sin cargo —</option>' : ''}
         <option>EFECTIVO</option>
         <option>TARJETA FISER</option>
         <option>TRANSFERENCIA SANTANDER</option>
@@ -4838,7 +4841,12 @@ function filaRetiro(s, pagadoPorSobre) {
         <option>MERCADO PAGO LAUREANO</option>
         <option>UALA CARLA</option>
         <option>CUENTA CORRIENTE</option>
+        ${esMayTaller ? '<option value="SIN CARGO">SIN CARGO (no se cobra)</option>' : ''}
       </select>
+      ${esMayTaller ? `<select id="motivo-${s.id}" style="display:none; margin-top:6px;">
+        <option value="">— Motivo del sin cargo —</option>
+        <option>Retorno</option><option>Garantía</option><option>Arreglo sin costo</option><option>Otro</option>
+      </select>` : ''}
       <button class="btn btn-verde" onclick='confirmarRetiro(${JSON.stringify(s.id)}, ${JSON.stringify(s.numero)}, ${saldo}, ${JSON.stringify(s.tipo_cliente || 'CONSUMIDOR_FINAL')}, ${JSON.stringify(s.clientes ? s.clientes.nombre : '')}, ${JSON.stringify(s.clientes ? s.clientes.telefono : '')})'>Confirmar cobro y entregar</button>
       <div id="msg-${s.id}"></div>
     </div>
@@ -4918,7 +4926,14 @@ async function confirmarRetiro(sobreId, numero, saldo, tipoCliente, nombreClient
   const msgBox = document.getElementById('msg-' + sobreId);
   const medioPago = document.getElementById('medio-' + sobreId).value;
   const esCuentaCorriente = medioPago === 'CUENTA CORRIENTE';
-  const montoCobrado = esCuentaCorriente ? 0 : saldo;
+  // (10/12/2026) Mayoristas y talleres: hay que elegir si pagó, va a cuenta o es sin cargo (con motivo).
+  const esMayTaller = ['MAYORISTA', 'TALLER'].includes(tipoCliente);
+  if (esMayTaller && !medioPago) { msgBox.innerHTML = `<div class="msg msg-error">⚠️ Elegí arriba si pagó (y con qué), si va a cuenta o si es sin cargo.</div>`; return; }
+  const esSinCargo = medioPago === 'SIN CARGO';
+  const motivoEl = document.getElementById('motivo-' + sobreId);
+  const motivoSinCargo = motivoEl ? motivoEl.value : '';
+  if (esSinCargo && !motivoSinCargo) { msgBox.innerHTML = `<div class="msg msg-error">⚠️ Elegí el motivo del sin cargo.</div>`; return; }
+  const montoCobrado = (esCuentaCorriente || esSinCargo) ? 0 : saldo;
 
   // (10/12/2026) Sin "Listo" no sale: primero hay que controlarlo.
   if (!_controlRetiro[sobreId]) {
@@ -5006,7 +5021,9 @@ async function confirmarRetiro(sobreId, numero, saldo, tipoCliente, nombreClient
     return;
   }
 
-  const detalle = esCuentaCorriente
+  const detalle = esSinCargo
+    ? 'Retirado SIN CARGO (' + motivoSinCargo + ')' + (saldo > 0 ? ', saldo $' + saldo + ' no cobrado' : '')
+    : esCuentaCorriente
     ? 'Se lo llevó, queda en cuenta corriente'
     : (montoCobrado > 0 ? 'Retirado y cobrado $' + montoCobrado : 'Retirado, sin saldo pendiente');
 
@@ -5015,8 +5032,13 @@ async function confirmarRetiro(sobreId, numero, saldo, tipoCliente, nombreClient
     evento: 'RETIRADO',
     detalle: detalle + ' (entregó: ' + usuarioActual.nombre + ')'
   });
+  if (esSinCargo) {
+    await sb.from('historial_sobres').insert({ sobre_id: sobreId, evento: 'SIN CARGO', detalle: motivoSinCargo + (saldo > 0 ? ' — saldo $' + saldo + ' no cobrado' : '') + ' (' + usuarioActual.nombre + ')' });
+  }
 
-  const mensajeWa = esCuentaCorriente
+  const mensajeWa = esSinCargo
+    ? `Hola${nombreCliente ? ' ' + nombreCliente : ''}! Te avisamos que tu pedido N° ${numero} en Joyería Tándem fue retirado. ¡Gracias por tu confianza! 💍`
+    : esCuentaCorriente
     ? `Hola${nombreCliente ? ' ' + nombreCliente : ''}! Te avisamos que tu pedido N° ${numero} en Joyería Tándem fue retirado. Queda un saldo de $${saldo.toLocaleString('es-AR')} en tu cuenta corriente. 💍`
     : `Hola${nombreCliente ? ' ' + nombreCliente : ''}! Te avisamos que tu pedido N° ${numero} en Joyería Tándem fue retirado y pagado correctamente. ¡Gracias por tu confianza! 💍`;
 
