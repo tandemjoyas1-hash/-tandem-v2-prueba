@@ -9796,6 +9796,9 @@ async function pwCargar(estado) {
   }).join('');
 }
 function estadoPW(p) {
+  if (p.estado === 'PASADO') return `<div style="display:flex; gap:8px; margin-top:8px;">
+    <button type="button" class="btn btn-outline" style="margin-top:0;" onclick="pwDescartarPasado('${p.id}')">Descartar (era prueba)</button>
+  </div>`;
   if (p.estado !== 'PENDIENTE') return '';
   return `<div style="display:flex; gap:8px; margin-top:8px;">
     <button type="button" class="btn btn-outline" style="margin-top:0;" onclick="pwDescartar('${p.id}')">Descartar</button>
@@ -9819,6 +9822,14 @@ async function pwDescartar(id) {
   pwCargar(_pwEstado);
 }
 window.pwDescartar = pwDescartar;
+async function pwDescartarPasado(id) {
+  const p = _pwLista.find(x => x.id === id);
+  const n = p && p.sobre_numero ? p.sobre_numero : '';
+  if (!confirm('¿Sacar este pedido de "Pasados a sobre"? Queda en "Descartados".\n\nOJO: el sobre ' + n + ' NO se borra, hay que borrarlo aparte si era de prueba.')) return;
+  await sb.rpc('pedidos_web_cambiar_estado', { p_id: id, p_estado: 'DESCARTADO', p_usuario: (usuarioActual && usuarioActual.nombre) || '' });
+  pwCargar(_pwEstado);
+}
+window.pwDescartarPasado = pwDescartarPasado;
 
 async function pwConvertir(id) {
   const p = _pwLista.find(x => x.id === id);
