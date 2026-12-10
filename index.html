@@ -10035,6 +10035,7 @@ async function pantallaPortalMayorista(token) {
   const [{ data: cli }, { data: cat }] = await Promise.all([sb.rpc('portal_cliente', { p_token: token }), sb.rpc('portal_catalogo', { p_token: token })]);
   if (!cli || !cli[0]) { app.innerHTML = `<div class="card" style="text-align:center; padding:34px 16px;"><div style="font-family:Georgia,serif; font-size:30px; font-weight:700; letter-spacing:2px;">TANDEM</div><p style="margin-top:20px;">Este link no es válido. Pedile uno nuevo al local por WhatsApp.</p></div>`; return; }
   _pt.nombre = cli[0].nombre; _pt.tipo = cli[0].tipo; _pt.cat = cat || [];
+  try { const { data: mp } = await sb.rpc('portal_mis_pedidos', { p_token: token }); _pt.mis = mp || []; } catch (e) { _pt.mis = []; }
   ptPintar();
 }
 function ptPintar() {
@@ -10045,6 +10046,7 @@ function ptPintar() {
       <div style="font-size:22px; font-weight:700; margin-top:4px;">Hola, ${esc(_pt.nombre)}</div>
       <div style="font-size:14px; color:#e6ddc6; margin-top:4px;">Armá tu pedido. Lo revisamos y te confirmamos por WhatsApp.</div>
     </div>
+    ${ptMisPedidosHTML()}
     <div class="card" style="margin:12px;">
       <div style="font-weight:700; font-size:18px;">1. Contanos qué necesitás</div>
       <small>Escribilo como quieras: cantidades, medidas, material, para quién es. Si tenés una foto o modelo, sumala.</small>
@@ -10081,6 +10083,19 @@ function ptPintar() {
   </div>`;
   ptFiltrar(); ptResumen();
 }
+function ptMisPedidosHTML() {
+  const l = _pt.mis || [];
+  if (!l.length) return '';
+  const fmt = d => d ? String(d).split('-').reverse().slice(0, 2).join('/') : '';
+  const fila = (p, ok) => `<div style="padding:8px 0; border-bottom:1px solid #eee; font-size:14px;"><b>#${esc(p.numero)}</b> ${esc(p.descripcion || '')}<div style="font-size:12px; color:#8a8378;">Ingresó ${fmt(p.fecha_entrada)}${!ok && p.para_el_dia ? ' · Para el ' + fmt(p.para_el_dia) : ''}</div></div>`;
+  const listos = l.filter(p => p.listo), proc = l.filter(p => !p.listo);
+  return `<div class="card" style="margin:12px;">
+    <div style="font-weight:700; font-size:18px;">Tus pedidos</div>
+    ${listos.length ? `<div style="margin-top:8px; font-weight:700; color:#2e7d32;">✅ Listos para retirar (${listos.length})</div>${listos.map(p => fila(p, true)).join('')}` : ''}
+    ${proc.length ? `<div style="margin-top:10px; font-weight:700; color:#8a6d00;">🛠️ En proceso (${proc.length})</div>${proc.map(p => fila(p, false)).join('')}` : ''}
+  </div>`;
+}
+window.ptMisPedidosHTML = ptMisPedidosHTML;
 function ptFiltrar() {
   const q = ((document.getElementById('pt-buscar') || {}).value || '').toLowerCase().trim();
   const c = (document.getElementById('pt-cat') || {}).value || '';
