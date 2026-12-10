@@ -4026,7 +4026,8 @@ async function guardarFichaCatalogo(sobreId, numero, modo, extra) {
       }
     }
 
-    const { data: sobreData } = await sb.from('sobres').update({ fecha_salida: new Date().toISOString() }).eq('id', sobreId).select('cliente_id').single();
+    const { data: sobreData } = await sb.from('sobres').update(cambiosSalida(sobreId)).eq('id', sobreId).select('cliente_id').single();
+    if (sobreData) await registrarControlAlEntregar(sobreId);
 
     if (montoCobrado > 0) {
       await sb.from('movimientos_caja').insert({
@@ -4619,7 +4620,96 @@ function pantallaRetiro() {
 }
 window.pantallaRetiro = pantallaRetiro;
 
+// (10/12/2026) TRABA DE CONTROL: nada se entrega sin "Listo" y sin saber quién lo controló
+// (caso sobre 3423211). Si el pedido no está listo, al dar salida se pide el control ahí mismo.
+// Listo + salida se guardan juntos, así la base NO manda el aviso "pedido listo".
+const _controlRetiro = {};
+const QUIENES_CONTROLAN = ['Dami', 'Vanessa', 'Romi', 'Sofi', 'Cele', 'Laureano', 'Martín', 'Mauricio'];
+
+function selectorControl(id) {
+  return `<label style="font-weight:700;">¿Quién controló?</label>
+    <select id="${id}"><option value="">— Elegí tu nombre —</option>${QUIENES_CONTROLAN.map(n => `<option>${n}</option>`).join('')}</select>`;
+}
+
+function cambiosSalida(sobreId) {
+  const ahora = new Date().toISOString();
+  const cambios = { fecha_salida: ahora };
+  if (_controlRetiro[sobreId]) { cambios.listo = ahora; cambios.controlado_por = _controlRetiro[sobreId]; }
+  return cambios;
+}
+
+async function registrarControlAlEntregar(sobreId) {
+  const quien = _controlRetiro[sobreId];
+  if (!quien) return;
+  delete _controlRetiro[sobreId];
+  await sb.from('historial_sobres').insert({ sobre_id: sobreId, evento: 'LISTO PARA RETIRAR', detalle: 'Controlado por ' + quien + ' (al entregar)' });
+}
+
+function mostrarControlAlRetirar(sobre, args) {
+  const [sobreId, numero, saldo] = args;
+  const a = args.map(x => JSON.stringify(x === undefined ? '' : x).replace(/'/g, '\\u0027').replace(/</g, '\\u003c')).join(', ');
+  const enTaller = sobre.baja_taller && !sobre.salida_taller_at;
+  document.getElementById('msg-' + sobreId).innerHTML = `
+    <div style="border:3px solid #c0392b; border-radius:10px; padding:12px; margin-top:10px;">
+      <div style="font-size:18px; font-weight:800; color:#c0392b;">⚠️ Este pedido NO está controlado</div>
+      ${enTaller ? '<div style="font-weight:700; margin-top:4px;">Ojo: figura todavía en el taller.</div>' : ''}
+      <div style="margin:8px 0;">Revisá el trabajo contra la descripción${sobre.foto_referencia ? ' y la foto' : ''}:</div>
+      <div style="font-size:16px; font-weight:700;">${esc(sobre.descripcion || '(sin descripción)')}</div>
+      ${sobre.foto_referencia ? `<img src="${esc(sobre.foto_referencia)}" style="max-width:100%; max-height:220px; border-radius:8px; margin-top:8px;" onclick='abrirFotoGrande(this.src)'>` : ''}
+      ${selectorControl('ctl-' + sobreId)}
+      <div id="ctl-aviso-${sobreId}"></div>
+      <button type="button" class="btn btn-verde" onclick='controladoYEntregar(${a})'>✅ Controlado y entregar</button>
+      ${saldo > 0 ? `<button type="button" class="btn btn-oro" style="margin-top:8px;" onclick='soloCobrar(this, ${a})'>💵 Solo cobrar (queda pendiente)</button>` : ''}
+      <button type="button" class="btn btn-outline" style="margin-top:8px;" onclick='noPasoControl(${a})'>❌ No está bien (no entregar)</button>
+    </div>`;
+}
+
+function controladoYEntregar(...args) {
+  const sobreId = args[0];
+  const quien = document.getElementById('ctl-' + sobreId).value;
+  if (!quien) { document.getElementById('ctl-aviso-' + sobreId).innerHTML = '<div class="msg msg-error">⚠️ Elegí quién controló.</div>'; return; }
+  _controlRetiro[sobreId] = quien;
+  confirmarRetiro(...args);
+}
+window.controladoYEntregar = controladoYEntregar;
+
+async function noPasoControl(sobreId, numero) {
+  const msgBox = document.getElementById('msg-' + sobreId);
+  const quien = document.getElementById('ctl-' + sobreId).value;
+  if (!quien) { document.getElementById('ctl-aviso-' + sobreId).innerHTML = '<div class="msg msg-error">⚠️ Elegí quién controló.</div>'; return; }
+  delete _controlRetiro[sobreId];
+  const { error } = await sb.from('historial_sobres').insert({ sobre_id: sobreId, evento: 'NO PASO CONTROL', detalle: 'Controlado por ' + quien + ' — no se entregó' });
+  if (error) { msgBox.innerHTML = `<div class="msg msg-error">${error.message}</div>`; return; }
+  const { error: e2 } = await sb.from('sobres').update({ salida_taller_at: null }).eq('id', sobreId);
+  if (e2) { msgBox.innerHTML = `<div class="msg msg-error">${e2.message}</div>`; return; }
+  msgBox.innerHTML = `<div class="msg msg-error">Anotado. El pedido ${esc(numero)} NO se entregó: sigue pendiente, hay que mandarlo al taller.</div>`;
+}
+window.noPasoControl = noPasoControl;
+
+async function soloCobrar(boton, sobreId, numero, saldo, tipoCliente) {
+  const aviso = document.getElementById('ctl-aviso-' + sobreId);
+  const medioPago = document.getElementById('medio-' + sobreId).value;
+  const error = t => { aviso.innerHTML = `<div class="msg msg-error">⚠️ ${t}</div>`; };
+  if (medioPago === 'CUENTA CORRIENTE') return error('Elegí arriba cómo pagó (no cuenta corriente).');
+  const tipoProducto = await tipoProductoDeSobre(sobreId);
+  if (!tipoProducto) return error('Este pedido no tiene tipo de producto: cobralo desde "Pago parcial".');
+  if (!confirm('¿Cobrar $' + saldo.toLocaleString('es-AR') + ' en ' + medioPago + ' y dejar el pedido ' + numero + ' PENDIENTE de entrega?')) return;
+  boton.disabled = true;
+  boton.textContent = '⏳ Guardando...';
+  const { data: sobreData } = await sb.from('sobres').select('cliente_id').eq('id', sobreId).single();
+  const { error: errCobro } = await sb.from('movimientos_caja').insert({
+    vendedora: usuarioActual.nombre, descripcion: 'pago parcial sobre ' + numero, ingresa_egresa: 'INGRESA',
+    tipo_cliente: tipoCliente, medio_pago: medioPago, monto: saldo,
+    cliente_id: sobreData ? sobreData.cliente_id : null, sobre_id: sobreId, codigo: parseInt(tipoProducto)
+  });
+  if (errCobro) { boton.disabled = false; boton.textContent = '💵 Solo cobrar (queda pendiente)'; return error(errCobro.message); }
+  await sb.from('historial_sobres').insert({ sobre_id: sobreId, evento: 'PAGO PARCIAL', detalle: 'Pagó $' + saldo + ' (' + medioPago + ') — cargado por ' + usuarioActual.nombre + '. Saldo restante: $0' });
+  document.getElementById('fila-' + sobreId).innerHTML = `<div class="msg msg-ok">✅ Cobrado $${saldo.toLocaleString('es-AR')}. El pedido ${esc(numero)} sigue PENDIENTE (no se entregó).</div>`;
+}
+window.soloCobrar = soloCobrar;
+
 function filaRetiro(s, pagadoPorSobre) {
+  delete _controlRetiro[s.id];
   const total = Number(s.precio_total) || 0;
   const pagado = pagadoPorSobre[s.id] || 0;
   const saldo = Math.max(0, total - pagado);
@@ -4719,6 +4809,13 @@ async function confirmarRetiro(sobreId, numero, saldo, tipoCliente, nombreClient
   const esCuentaCorriente = medioPago === 'CUENTA CORRIENTE';
   const montoCobrado = esCuentaCorriente ? 0 : saldo;
 
+  // (10/12/2026) Sin "Listo" no sale: primero hay que controlarlo.
+  if (!_controlRetiro[sobreId]) {
+    const { data: ctl, error: errCtl } = await sb.from('sobres').select('listo, descripcion, foto_referencia, baja_taller, salida_taller_at').eq('id', sobreId).single();
+    if (errCtl) { msgBox.innerHTML = `<div class="msg msg-error">${errCtl.message}</div>`; return; }
+    if (!ctl.listo) { mostrarControlAlRetirar(ctl, [sobreId, numero, saldo, tipoCliente, nombreCliente, telefonoCliente]); return; }
+  }
+
   // NUEVO (25/09/2026): un diseño único no se puede cobrar/entregar sin su foto en el
   // catálogo — sea que lo retiren en el local o se despache por envío.
   const { data: chequeoDU } = await sb.from('sobres').select('diseno_unico, foto_catalogo_ok').eq('id', sobreId).single();
@@ -4766,7 +4863,7 @@ async function confirmarRetiro(sobreId, numero, saldo, tipoCliente, nombreClient
 
   const { data: sobreData, error: errFecha } = await sb
     .from('sobres')
-    .update({ fecha_salida: new Date().toISOString() })
+    .update(cambiosSalida(sobreId))
     .eq('id', sobreId)
     .select('cliente_id')
     .single();
@@ -4775,6 +4872,7 @@ async function confirmarRetiro(sobreId, numero, saldo, tipoCliente, nombreClient
     msgBox.innerHTML = `<div class="msg msg-error">${errFecha.message}</div>`;
     return;
   }
+  await registrarControlAlEntregar(sobreId);
 
   let errorCobro = null;
   if (montoCobrado > 0) {
@@ -6655,12 +6753,32 @@ async function marcarBoletaRetirada(boletaId, numeroBoleta, clienteId, nombreCli
   const msgBox = document.getElementById('bb-msg');
   const medioPago = document.getElementById('bb-medio').value;
   const esCuentaCorriente = medioPago === 'CUENTA CORRIENTE';
-  msgBox.innerHTML = `<div class="msg">Guardando...</div>`;
+  if (!document.getElementById('bb-ctl')) msgBox.innerHTML = `<div class="msg">Guardando...</div>`;
 
   const { data: relaciones } = await sb
     .from('boleta_sobres')
-    .select('sobres(id, numero, precio_total, tipo_cliente, fecha_salida)')
+    .select('sobres(id, numero, precio_total, tipo_cliente, fecha_salida, listo)')
     .eq('boleta_id', boletaId);
+
+  // (10/12/2026) Traba de control también en boletas.
+  const sinControl = (relaciones || []).map(r => r.sobres).filter(s => !s.fecha_salida && !s.listo);
+  if (sinControl.length) {
+    const previo = document.getElementById('bb-ctl');
+    const quien = previo ? previo.value : '';
+    if (!quien) {
+      const a = [boletaId, numeroBoleta, clienteId, nombreCliente, telefonoCliente, totalBoleta].map(x => JSON.stringify(x === undefined ? '' : x).replace(/'/g, '\\u0027').replace(/</g, '\\u003c')).join(', ');
+      msgBox.innerHTML = `
+        <div style="border:3px solid #c0392b; border-radius:10px; padding:12px; margin-top:10px;">
+          <div style="font-size:18px; font-weight:800; color:#c0392b;">⚠️ Sin controlar: ${sinControl.map(s => '#' + esc(s.numero)).join(', ')}</div>
+          <div style="margin:8px 0;">Revisá esos trabajos antes de entregar.</div>
+          ${selectorControl('bb-ctl')}
+          <button type="button" class="btn btn-verde" onclick='marcarBoletaRetirada(${a})'>✅ Controlado, entregar y cobrar</button>
+        </div>`;
+      return;
+    }
+    sinControl.forEach(s => { _controlRetiro[s.id] = quien; });
+    msgBox.innerHTML = `<div class="msg">Guardando...</div>`;
+  }
 
   const errores = [];
   const sinTipoBoleta = [];
@@ -6680,7 +6798,8 @@ async function marcarBoletaRetirada(boletaId, numeroBoleta, clienteId, nombreCli
       if (!tipoProductoCobro) { sinTipoBoleta.push('#' + s.numero); continue; }
     }
 
-    await sb.from('sobres').update({ fecha_salida: new Date().toISOString() }).eq('id', s.id);
+    const { error: errSalida } = await sb.from('sobres').update(cambiosSalida(s.id)).eq('id', s.id);
+    if (!errSalida) await registrarControlAlEntregar(s.id);
 
     if (montoCobrado > 0) {
       const { error: errCobro } = await sb.from('movimientos_caja').insert({
