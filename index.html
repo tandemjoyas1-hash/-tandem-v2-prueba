@@ -9838,10 +9838,10 @@ async function cargarCotizacionMetales() {
       <button type="button" class="btn btn-outline" style="width:auto; margin:0; padding:4px 9px; font-size:11px;" onclick="cmEditar()">✏️ Actualizar</button>
     </div>
     <div style="display:flex; gap:7px; flex-wrap:wrap; margin-top:6px;">
-      ${tarjetas.map(m => `<div style="flex:1; min-width:96px; background:${m.calc ? '#eef6ee' : '#fff'}; border-radius:6px; padding:5px; text-align:center;">
-        <div style="font-size:10px; color:#6a6a6a;">${esc(m.nombre)}</div>
-        <div style="font-size:13px; font-weight:700;">${fmt(m.v)}</div>
-        ${m.unidad ? `<div style="font-size:9px; color:#8a8378;">${esc(m.unidad)}</div>` : ''}
+      ${tarjetas.map(m => `<div style="flex:${m.calc ? '2 1 150px' : '1 1 96px'}; background:${m.calc ? '#eef6ee' : '#fff'}; ${m.calc ? 'border:2px solid #4a7c59;' : ''} border-radius:6px; padding:${m.calc ? '8px 5px' : '5px'}; text-align:center;">
+        <div style="font-size:${m.calc ? '13px' : '10px'}; color:${m.calc ? '#2e6b3a' : '#6a6a6a'}; ${m.calc ? 'font-weight:700;' : ''}">${esc(m.nombre)}</div>
+        <div style="font-size:${m.calc ? '26px' : '13px'}; font-weight:700;">${fmt(m.v)}</div>
+        ${m.unidad ? `<div style="font-size:${m.calc ? '11px' : '9px'}; color:#8a8378;">${esc(m.unidad)}</div>` : ''}
       </div>`).join('')}
     </div>
     <div style="font-size:10px; margin-top:4px; color:${hoy ? '#4a7c59' : '#c62828'};">${ultima ? '📅 Cotizado el ' + cuando(ultima) + (hoy ? ' ✅' : ' — ⚠️ falta actualizar hoy') : '⚠️ Todavía no se cargó la cotización'}</div>
