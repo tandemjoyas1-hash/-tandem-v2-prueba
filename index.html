@@ -9899,7 +9899,7 @@ function comDibujarEditor(clienteId) {
   box.innerHTML = `<div class="lista-sobre" style="background:#f7f7f7;">
     <div style="font-size:14px; margin-bottom:8px;">🚚 ¿Qué días pasa el comisionista?</div>
     <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">
-      ${orden.map(d => `<button type="button" class="btn ${window._comSel.has(d) ? 'btn-verde' : 'btn-outline'}" style="margin:0; padding:8px 0; font-size:13px;" onclick="comTocarDia(${d}, ${JSON.stringify(clienteId)})">${COM_DIAS[d].slice(0, 3)}</button>`).join('')}
+      ${orden.map(d => `<button type="button" class="btn ${window._comSel.has(d) ? 'btn-verde' : 'btn-outline'}" style="margin:0; padding:8px 0; font-size:13px;" onclick='comTocarDia(${d}, ${JSON.stringify(clienteId)})'>${COM_DIAS[d].slice(0, 3)}</button>`).join('')}
     </div>
     <div style="display:flex; gap:8px; margin-top:10px;">
       <button type="button" class="btn btn-verde" style="margin:0;" onclick='comGuardar(${JSON.stringify(clienteId)})'>Guardar</button>
