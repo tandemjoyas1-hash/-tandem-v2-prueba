@@ -9940,34 +9940,43 @@ async function cargarCartelComisionista() {
     const conCom = (clis || []).filter(c => c.dias_comisionista && c.dias_comisionista.length);
     if (!conCom.length) { box.innerHTML = ''; return; }
     const { data: sobres } = await sb.from('sobres')
-      .select('numero, descripcion, para_el_dia, orfebre, baja_taller, cliente_id')
-      .in('cliente_id', conCom.map(c => c.id)).is('fecha_salida', null).is('listo', null).not('para_el_dia', 'is', null).order('para_el_dia');
+      .select('numero, descripcion, para_el_dia, orfebre, baja_taller, salida_taller_at, listo, cliente_id')
+      .in('cliente_id', conCom.map(c => c.id)).is('fecha_salida', null).order('para_el_dia', { nullsFirst: false });
     const hoy = fechaHoyISO();
     const grupos = [];
     conCom.forEach(c => {
       const sale = proximoDiaComisionista(c.dias_comisionista);
-      const falta = (sobres || []).filter(s => s.cliente_id === c.id && sale && s.para_el_dia <= sale);
-      if (falta.length) grupos.push({ c, sale, falta });
+      // (11/12/2026) Faltan = sin "Listo" y para antes de que salga. Listos = ya controlados, para juntar y mandar.
+      const falta = (sobres || []).filter(s => s.cliente_id === c.id && !s.listo && s.para_el_dia && sale && s.para_el_dia <= sale);
+      const listos = (sobres || []).filter(s => s.cliente_id === c.id && s.listo);
+      if (falta.length || listos.length) grupos.push({ c, sale, falta, listos });
     });
     if (!grupos.length) { box.innerHTML = ''; return; }
     const total = grupos.reduce((a, g) => a + g.falta.length, 0);
+    const totalListos = grupos.reduce((a, g) => a + g.listos.length, 0);
     const vencidos = grupos.reduce((a, g) => a + g.falta.filter(s => s.para_el_dia < hoy).length, 0);
-    const resumen = grupos.map(g => esc(g.c.nombre) + ' ' + g.falta.length).join(' · ');
+    const resumen = grupos.map(g => esc(g.c.nombre) + ': faltan ' + g.falta.length + ' · listos ' + g.listos.length).join(' · ');
     const fmt = f => new Date(f + 'T12:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' });
     const detalle = grupos.map(g => `<div style="font-weight:700; margin:8px 0 2px;">${esc(g.c.nombre)} <span style="font-weight:400; font-size:12px;">· sale ${esc(COM_DIAS[new Date(g.sale + 'T12:00:00').getDay()])} ${fmt(g.sale)}</span></div>` +
+      (g.falta.length ? `<div style="font-size:12px; font-weight:700; margin-top:4px;">⏳ Faltan (${g.falta.length})</div>` : '') +
       g.falta.map(s => {
         const dif = Math.round((new Date(hoy + 'T12:00:00') - new Date(s.para_el_dia + 'T12:00:00')) / 86400000);
         const etiqueta = dif > 0 ? `${dif} día${dif > 1 ? 's' : ''} tarde` : (dif === 0 ? 'es hoy' : 'para el ' + fmt(s.para_el_dia));
-        const donde = s.baja_taller ? ('Con: ' + (s.orfebre || 'taller')) : 'Todavía no bajó a taller';
+        const donde = s.salida_taller_at ? 'Terminado, falta controlar' : (s.baja_taller ? ('Con: ' + (s.orfebre || 'taller')) : 'Todavía no bajó a taller');
         return `<div style="background:#fff; color:#333; border-radius:8px; padding:8px 10px; margin-top:4px;">
           <div style="font-size:14px;"><b>#${esc(s.numero)}</b> · ${esc(String(s.descripcion || '').slice(0, 70))}</div>
           <div style="font-size:12px; color:#8a8378;">${esc(donde)} · <b style="color:${dif > 0 ? '#c62828' : '#b26a00'};">${esc(etiqueta)}</b></div>
         </div>`;
-      }).join('')).join('');
-    box.innerHTML = `<div style="background:#fdecea; border:1px solid #f1b0a8; border-radius:10px; padding:10px 12px; margin-top:8px; color:#8a1f14; cursor:pointer;" onclick="comTocarCartel()">
+      }).join('') +
+      (g.listos.length ? `<div style="font-size:12px; font-weight:700; margin-top:8px; color:#2e6b3a;">✅ Listos para juntar y mandar (${g.listos.length})</div>` : '') +
+      g.listos.map(s => `<div style="background:#eef6ee; color:#333; border-radius:8px; padding:8px 10px; margin-top:4px;">
+          <div style="font-size:14px;"><b>#${esc(s.numero)}</b> · ${esc(String(s.descripcion || '').slice(0, 70))}</div>
+          <div style="font-size:12px; color:#2e6b3a;">Listo para retirar</div>
+        </div>`).join('')).join('');
+    box.innerHTML = `<div style="background:${total ? '#fdecea' : '#eef6ee'}; border:1px solid ${total ? '#f1b0a8' : '#b9d9bd'}; border-radius:10px; padding:10px 12px; margin-top:8px; color:${total ? '#8a1f14' : '#2e6b3a'}; cursor:pointer;" onclick="comTocarCartel()"> border:1px solid #f1b0a8; border-radius:10px; padding:10px 12px; margin-top:8px; color:#8a1f14; cursor:pointer;" onclick="comTocarCartel()">
       <div style="display:flex; align-items:center; gap:8px;">
         <span style="font-size:22px;">🚚</span>
-        <div style="flex:1;"><div style="font-weight:700; font-size:14px;">Comisionista: faltan ${total} sobre${total > 1 ? 's' : ''}</div>
+        <div style="flex:1;"><div style="font-weight:700; font-size:14px;">Comisionista: ${total ? 'faltan ' + total + ' sobre' + (total > 1 ? 's' : '') : 'no falta ninguno'}${totalListos ? ' · ' + totalListos + ' listo' + (totalListos > 1 ? 's' : '') + ' para juntar' : ''}</div>
         <div style="font-size:12px;">${resumen}${vencidos ? ' · ' + vencidos + ' vencido' + (vencidos > 1 ? 's' : '') : ''}</div></div>
         <span id="com-flecha">▾</span>
       </div>
