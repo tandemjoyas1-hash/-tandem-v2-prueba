@@ -9823,6 +9823,7 @@ async function cargarCotizacionMetales() {
   const tarjetas = [
     { nombre: 'Descarga oro 18kts', v: d18, unidad: 'por gramo' },
     { nombre: 'Descarga oro bajo', v: dBajo, unidad: 'por gramo' },
+    { nombre: 'Compra oro 18kts (a cuánto compramos nosotros)', v: val('COMPRA_ORO_18'), unidad: 'por gramo' },
     { nombre: 'Compra al cliente oro 18kts', v: d18 === null ? null : d18 - CM_DESCUENTO_18, unidad: 'descarga − ' + fmt(CM_DESCUENTO_18), calc: true },
     { nombre: 'Compra al cliente oro bajo', v: dBajo === null ? null : dBajo - CM_DESCUENTO_BAJO, unidad: 'descarga − ' + fmt(CM_DESCUENTO_BAJO), calc: true },
     { nombre: 'Precio granalla', v: val('GRANALLA'), unidad: 'por gramo' },
@@ -9858,7 +9859,7 @@ function cmEditar() {
   if (!e) return;
   if (e.innerHTML) { e.innerHTML = ''; return; }
   e.innerHTML = `<div style="margin-top:10px; padding-top:10px; border-top:1px dashed #e6d28a;">
-    <small>Cargá los 4 valores de hoy. Lo que se le paga al cliente se calcula solo.</small>
+    <small>Cargá los 5 valores de hoy. Lo que se le paga al cliente se calcula solo.</small>
     ${(window._cmDatos || []).map(m => `<div style="display:flex; align-items:center; gap:8px; margin-top:6px;">
       <span style="width:130px; font-size:14px;">${esc(m.nombre)}</span>
       <input type="number" inputmode="decimal" id="cm-in-${m.metal}" value="${m.precio !== null && m.precio !== undefined ? m.precio : ''}" placeholder="${m.metal === 'DOLAR' ? '$ por dólar' : '$ por gramo'}" style="flex:1; margin:0;">
@@ -9873,7 +9874,7 @@ async function cmGuardar() {
   const quien = (usuarioActual && usuarioActual.nombre) || '';
   let n = 0;
   const faltan = (window._cmDatos || []).some(m => { const v = document.getElementById('cm-in-' + m.metal); return !v || v.value === ''; });
-  if (faltan) { document.getElementById('cm-msg').innerHTML = '<div class="msg msg-error">Completá los 4 valores.</div>'; return; }
+  if (faltan) { document.getElementById('cm-msg').innerHTML = '<div class="msg msg-error">Completá los 5 valores.</div>'; return; }
   for (const m of (window._cmDatos || [])) {
     const v = document.getElementById('cm-in-' + m.metal);
     const { error } = await sb.rpc('cotizacion_metales_guardar', { p_metal: m.metal, p_precio: Number(v.value), p_usuario: quien });
