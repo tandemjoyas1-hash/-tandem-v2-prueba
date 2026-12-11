@@ -277,6 +277,7 @@ function render(html) {
   app.innerHTML = html;
   if (document.getElementById('pw-boton-box')) refrescarBotonPedidosWeb();
   if (document.getElementById('cm-box')) cargarCotizacionMetales();
+  if (document.getElementById('com-box')) cargarCartelComisionista();
 }
 
 window.addEventListener('popstate', () => {
@@ -830,6 +831,7 @@ function pantallaNuevaEntrada() {
     <div class="card">
       <h1>📥 Entrada</h1>
       <div class="sub">Cargar un sobre nuevo</div>
+      <div id="com-box"></div>
       <div id="pw-boton-box"></div>
       <div id="cm-box"></div>
 
@@ -5369,11 +5371,14 @@ async function verCuentaCliente(clienteId, nombreCliente, verTodo = false) {
     detalleCorte = calcularDetalleCorte(corte, sobresTodos || [], boletaDeSobre, ventasCCDirectas || [], pagosTodos || []);
   }
 
+  let diasCom = [];
+  try { const { data: cliCom } = await sb.from('clientes').select('dias_comisionista').eq('id', clienteId).maybeSingle(); diasCom = (cliCom && cliCom.dias_comisionista) || []; } catch (e) {}
   render(`
     ${pintarUsuarioActual()}
     <div class="card">
       <h1>${nombreCliente}</h1>
       <div class="sub">Cuenta corriente</div>
+      <div id="com-linea">${htmlLineaComisionista(clienteId, diasCom)}</div>
 
       <label>🥈 Metal en consignación</label>
       ${materialesConSaldo.length > 0 ? `
@@ -9867,6 +9872,117 @@ window.cmGuardar = cmGuardar;
 // PEDIDOS WEB (portal de mayoristas/talleres) — 07/12/2026
 // ============================================================
 const PW_PRECIO_FMT = n => '$ ' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+
+// ---------- (11/12/2026) Clientes con comisionista (viven en el interior y retiran martes/viernes, etc.) ----------
+// Los días se guardan en clientes.dias_comisionista (0=domingo ... 6=sábado). Se cambian desde la cuenta corriente
+// del cliente, y el cartel de Entrada avisa qué sobres de esos clientes todavía no están listos.
+const COM_DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+function textoDiasComisionista(dias) {
+  const l = (dias || []).slice().sort((a, b) => a - b).map(d => COM_DIAS[d]);
+  return l.length ? l.join(' y ') : '';
+}
+function htmlLineaComisionista(clienteId, dias) {
+  const t = textoDiasComisionista(dias);
+  const puede = usuarioActual && usuarioActual.rol === 'ADMIN';
+  return `<div class="lista-sobre" style="display:flex; align-items:center; gap:8px; background:#f7f7f7;">
+    <div style="flex:1; font-size:14px;">🚚 <span style="color:#8a8378;">Comisionista:</span> <b>${t ? esc(t) : 'sin comisionista'}</b></div>
+    ${puede ? `<button type="button" class="btn btn-outline" style="width:auto; padding:6px 12px; font-size:13px; margin:0;" onclick='comEditar(${JSON.stringify(clienteId)}, ${JSON.stringify(dias || [])})'>${t ? 'Cambiar' : 'Agregar'}</button>` : ''}
+  </div>`;
+}
+function comEditar(clienteId, dias) {
+  window._comSel = new Set(dias || []);
+  comDibujarEditor(clienteId);
+}
+function comDibujarEditor(clienteId) {
+  const box = document.getElementById('com-linea'); if (!box) return;
+  const orden = [1, 2, 3, 4, 5, 6];
+  box.innerHTML = `<div class="lista-sobre" style="background:#f7f7f7;">
+    <div style="font-size:14px; margin-bottom:8px;">🚚 ¿Qué días pasa el comisionista?</div>
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">
+      ${orden.map(d => `<button type="button" class="btn ${window._comSel.has(d) ? 'btn-verde' : 'btn-outline'}" style="margin:0; padding:8px 0; font-size:13px;" onclick="comTocarDia(${d}, ${JSON.stringify(clienteId)})">${COM_DIAS[d].slice(0, 3)}</button>`).join('')}
+    </div>
+    <div style="display:flex; gap:8px; margin-top:10px;">
+      <button type="button" class="btn btn-verde" style="margin:0;" onclick='comGuardar(${JSON.stringify(clienteId)})'>Guardar</button>
+      <button type="button" class="btn btn-outline" style="margin:0;" onclick='comCancelar(${JSON.stringify(clienteId)})'>Cancelar</button>
+    </div>
+    <div id="com-msg"></div>
+  </div>`;
+}
+function comTocarDia(d, clienteId) {
+  if (window._comSel.has(d)) window._comSel.delete(d); else window._comSel.add(d);
+  comDibujarEditor(clienteId);
+}
+async function comCancelar(clienteId) {
+  const { data } = await sb.from('clientes').select('dias_comisionista').eq('id', clienteId).maybeSingle();
+  const box = document.getElementById('com-linea'); if (box) box.innerHTML = htmlLineaComisionista(clienteId, (data && data.dias_comisionista) || []);
+}
+async function comGuardar(clienteId) {
+  const dias = Array.from(window._comSel).sort((a, b) => a - b);
+  const { error } = await sb.from('clientes').update({ dias_comisionista: dias }).eq('id', clienteId);
+  if (error) { const m = document.getElementById('com-msg'); if (m) m.innerHTML = `<div class="msg msg-error">No se pudo guardar: ${esc(error.message)}</div>`; return; }
+  const box = document.getElementById('com-linea'); if (box) box.innerHTML = htmlLineaComisionista(clienteId, dias);
+}
+window.comEditar = comEditar; window.comTocarDia = comTocarDia; window.comCancelar = comCancelar; window.comGuardar = comGuardar;
+
+// Próximo día (hoy incluido) en que pasa el comisionista, como fecha ISO
+function proximoDiaComisionista(dias) {
+  const base = new Date(fechaHoyISO() + 'T12:00:00');
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(base.getTime() + i * 86400000);
+    if ((dias || []).includes(d.getDay())) return d.toISOString().slice(0, 10);
+  }
+  return null;
+}
+async function cargarCartelComisionista() {
+  const box = document.getElementById('com-box'); if (!box) return;
+  try {
+    const { data: clis } = await sb.from('clientes').select('id, nombre, dias_comisionista').not('dias_comisionista', 'eq', '{}');
+    const conCom = (clis || []).filter(c => c.dias_comisionista && c.dias_comisionista.length);
+    if (!conCom.length) { box.innerHTML = ''; return; }
+    const { data: sobres } = await sb.from('sobres')
+      .select('numero, descripcion, para_el_dia, orfebre, baja_taller, cliente_id')
+      .in('cliente_id', conCom.map(c => c.id)).is('fecha_salida', null).is('listo', null).not('para_el_dia', 'is', null).order('para_el_dia');
+    const hoy = fechaHoyISO();
+    const grupos = [];
+    conCom.forEach(c => {
+      const sale = proximoDiaComisionista(c.dias_comisionista);
+      const falta = (sobres || []).filter(s => s.cliente_id === c.id && sale && s.para_el_dia <= sale);
+      if (falta.length) grupos.push({ c, sale, falta });
+    });
+    if (!grupos.length) { box.innerHTML = ''; return; }
+    const total = grupos.reduce((a, g) => a + g.falta.length, 0);
+    const vencidos = grupos.reduce((a, g) => a + g.falta.filter(s => s.para_el_dia < hoy).length, 0);
+    const resumen = grupos.map(g => esc(g.c.nombre) + ' ' + g.falta.length).join(' · ');
+    const fmt = f => new Date(f + 'T12:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' });
+    const detalle = grupos.map(g => `<div style="font-weight:700; margin:8px 0 2px;">${esc(g.c.nombre)} <span style="font-weight:400; font-size:12px;">· sale ${esc(COM_DIAS[new Date(g.sale + 'T12:00:00').getDay()])} ${fmt(g.sale)}</span></div>` +
+      g.falta.map(s => {
+        const dif = Math.round((new Date(hoy + 'T12:00:00') - new Date(s.para_el_dia + 'T12:00:00')) / 86400000);
+        const etiqueta = dif > 0 ? `${dif} día${dif > 1 ? 's' : ''} tarde` : (dif === 0 ? 'es hoy' : 'para el ' + fmt(s.para_el_dia));
+        const donde = s.baja_taller ? ('Con: ' + (s.orfebre || 'taller')) : 'Todavía no bajó a taller';
+        return `<div style="background:#fff; color:#333; border-radius:8px; padding:8px 10px; margin-top:4px;">
+          <div style="font-size:14px;"><b>#${esc(s.numero)}</b> · ${esc(String(s.descripcion || '').slice(0, 70))}</div>
+          <div style="font-size:12px; color:#8a8378;">${esc(donde)} · <b style="color:${dif > 0 ? '#c62828' : '#b26a00'};">${esc(etiqueta)}</b></div>
+        </div>`;
+      }).join('')).join('');
+    box.innerHTML = `<div style="background:#fdecea; border:1px solid #f1b0a8; border-radius:10px; padding:10px 12px; margin-top:8px; color:#8a1f14; cursor:pointer;" onclick="comTocarCartel()">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="font-size:22px;">🚚</span>
+        <div style="flex:1;"><div style="font-weight:700; font-size:14px;">Comisionista: faltan ${total} sobre${total > 1 ? 's' : ''}</div>
+        <div style="font-size:12px;">${resumen}${vencidos ? ' · ' + vencidos + ' vencido' + (vencidos > 1 ? 's' : '') : ''}</div></div>
+        <span id="com-flecha">▾</span>
+      </div>
+      <div id="com-detalle" style="display:none;" onclick="event.stopPropagation()">${detalle}</div>
+    </div>`;
+  } catch (e) { box.innerHTML = ''; }
+}
+function comTocarCartel() {
+  const d = document.getElementById('com-detalle'), f = document.getElementById('com-flecha');
+  if (!d) return;
+  const abrir = d.style.display === 'none';
+  d.style.display = abrir ? 'block' : 'none';
+  if (f) f.textContent = abrir ? '▴' : '▾';
+}
+window.comTocarCartel = comTocarCartel;
 
 // ---------- Lado del local ----------
 async function refrescarBotonPedidosWeb() {
