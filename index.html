@@ -7354,9 +7354,11 @@ async function pantallaEditarMovimiento(id) {
     pintarTipoProductoTexto('em');
   }
 
-  const { data: provs } = await sb.from('proveedores').select('id, nombre').eq('oculto', false).order('nombre');
+  // Al corregir un movimiento viejo se sigue mostrando su proveedor aunque esté oculto (si no, al guardar se borraría).
+  const { data: provsTodos } = await sb.from('proveedores').select('id, nombre, oculto').order('nombre');
+  const provs = (provsTodos || []).filter(p => !p.oculto || p.id === m.proveedor_id);
   const selProv = document.getElementById('em-proveedor');
-  if (provs) {
+  if (provsTodos) {
     selProv.innerHTML = '<option value="">— Sin especificar —</option>' +
       provs.map(p => `<option value="${p.id}" ${p.id === m.proveedor_id ? 'selected' : ''}>${p.nombre}</option>`).join('');
   }
