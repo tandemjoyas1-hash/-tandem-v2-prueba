@@ -338,6 +338,7 @@ function pintarUsuarioActual() {
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaReportes()"><span class="nav-icon">📊</span><span class="nav-label">REPORTES</span></button>' : ''}
       <button onclick="pantallaPagosFijos()" style="position:relative;"><span class="nav-icon">💸</span><span class="nav-label">PAGOS</span><span class="pf-badge" style="position:absolute; top:2px; right:4px; background:#c0392b; color:#fff; border-radius:10px; font-size:10px; padding:1px 5px; ${_pfVencidos ? '' : 'display:none;'}">${_pfVencidos}</span></button>
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaGastos()"><span class="nav-icon">📈</span><span class="nav-label">GASTOS</span></button>' : ''}
+      ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaCajaFuerte()"><span class="nav-icon">🔐</span><span class="nav-label" style="white-space:normal; line-height:1.15; text-align:center;">CAJA<br>FUERTE</span></button>' : ''}
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaSueldos()"><span class="nav-icon">🔒</span><span class="nav-label">SUELDOS</span></button>' : ''}
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaWhatsappSalida()"><span class="nav-icon">📤</span><span class="nav-label">WHATSAPP</span></button>' : ''}
     </div>`);
@@ -9928,6 +9929,130 @@ async function cmGuardar() {
     cargarCotizacionMetales();
 }
 window.cmGuardar = cmGuardar;
+
+// ============================================================
+// CAJA FUERTE (16/12/2026) — solo ADMIN (Mauricio y Laureano).
+// Entradas = retiros de caja en efectivo (código 551) que ya se cargan en Caja del Día.
+// Salidas = plata que se saca de la caja fuerte (se anota acá). Saldo = lo contado la primera vez + entradas − salidas.
+// ============================================================
+const CF_FMT = n => '$ ' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+function cfLunesISO() {
+  const h = new Date(); const d = new Date(h.getFullYear(), h.getMonth(), h.getDate());
+  const dow = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dow);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function cfFechaCorta(iso) { const p = String(iso || '').slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; }
+
+async function pantallaCajaFuerte(desde, hasta) {
+  if (!usuarioActual || usuarioActual.rol !== 'ADMIN') {
+    render(`${pintarUsuarioActual()}<div class="card"><h1>Caja fuerte</h1><p class="msg msg-error">Esta sección es solo para administradores.</p></div>`);
+    return;
+  }
+  desde = desde || cfLunesISO();
+  hasta = hasta || fechaHoyISO();
+  render(`${pintarUsuarioActual()}<div class="card"><p>Cargando...</p></div>`);
+  const { data, error } = await sb.rpc('caja_fuerte_resumen', { p_desde: desde, p_hasta: hasta });
+  if (error || !data) {
+    render(`${pintarUsuarioActual()}<div class="card"><h1>🔐 Caja fuerte</h1><div class="msg msg-error">No se pudo cargar: ${esc(error ? error.message : 'sin datos')}</div></div>`);
+    return;
+  }
+  const sinInicial = data.saldo === null || data.saldo === undefined;
+  const filaEnt = m => `<div style="display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-top:1px solid #eee; font-size:14px;">
+      <span><b>${cfFechaCorta(m.fecha)}</b> · ${esc(m.desc || 'Retiro')} <span style="color:#8a8378; font-size:12px;">(${esc(m.quien || '')})</span></span>
+      <b style="color:#2f6d1f; white-space:nowrap;">+ ${CF_FMT(m.monto)}</b></div>`;
+  const filaSal = m => `<div style="display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-top:1px solid #eee; font-size:14px;">
+      <span><b>${cfFechaCorta(m.fecha)}</b> · ${esc(m.motivo || 'Salida')}${m.sobre ? ' · sobre ' + esc(m.sobre) : ''} <span style="color:#8a8378; font-size:12px;">(${esc(m.quien || '')})</span></span>
+      <b style="color:#9a3a1e; white-space:nowrap;">− ${CF_FMT(m.monto)}</b></div>`;
+  render(`${pintarUsuarioActual()}
+    <div class="card">
+      <h1>🔐 Caja fuerte</h1>
+      ${sinInicial ? `
+        <div class="msg msg-error">Todavía no se cargó cuánto hay. Contá la plata de la caja fuerte y anotala una vez; de ahí en adelante se suma y se resta sola.</div>
+        <label>¿Cuánto hay hoy en la caja fuerte?</label>
+        <input type="number" inputmode="decimal" id="cf-inicial" placeholder="$ contado">
+        <button class="btn btn-verde" onclick="cfGuardarInicial()">Guardar</button>
+      ` : `
+        <div style="background:#1a1a1a; border-radius:14px; padding:16px; text-align:center;">
+          <div style="font-size:13px; color:#d4af6a;">Hay en la caja fuerte</div>
+          <div style="font-size:34px; font-weight:800; color:#d4af6a;">${CF_FMT(data.saldo)}</div>
+          <div style="font-size:11px; color:#a99a78; margin-top:4px;">Contado ${new Date(data.inicial.at).toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'})}: ${CF_FMT(data.inicial.monto)} + retiros − salidas</div>
+        </div>
+        <button class="btn btn-outline" style="margin-top:10px;" onclick="cfToggle('cf-sacar')">➖ Sacar plata de la caja fuerte</button>
+        <div id="cf-sacar" style="display:none; margin-top:8px;">
+          <label>Monto</label>
+          <input type="number" inputmode="decimal" id="cf-monto" placeholder="$">
+          <label>Para qué (ej: pago taller, compra metal)</label>
+          <input type="text" id="cf-motivo" placeholder="Motivo" autocomplete="off">
+          <label>Número de sobre (si fue para un trabajo)</label>
+          <input type="text" id="cf-sobre" placeholder="Opcional" autocomplete="off">
+          <button class="btn btn-verde" onclick="cfGuardarSalida()">Guardar salida</button>
+        </div>
+        <div style="text-align:center; margin-top:8px;"><a href="#" style="font-size:12px; color:#8a8378;" onclick="cfToggle('cf-recontar'); return false;">Volví a contar y no coincide</a></div>
+        <div id="cf-recontar" style="display:none; margin-top:6px;">
+          <label>Plata contada ahora en la caja fuerte</label>
+          <input type="number" inputmode="decimal" id="cf-inicial" placeholder="$ contado">
+          <button class="btn btn-gris" onclick="cfGuardarInicial()">Corregir saldo</button>
+        </div>
+      `}
+      <div id="cf-msg"></div>
+    </div>
+    ${sinInicial ? '' : ''}
+    <div class="card">
+      <h1>Movimientos</h1>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div style="flex:1 1 130px;"><label>Desde</label><input type="date" id="cf-desde" value="${desde}" onchange="cfRango()"></div>
+        <div style="flex:1 1 130px;"><label>Hasta</label><input type="date" id="cf-hasta" value="${hasta}" onchange="cfRango()"></div>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:6px;">
+        <button class="btn btn-outline" style="margin:0;" onclick="pantallaCajaFuerte()">Esta semana</button>
+        <button class="btn btn-outline" style="margin:0;" onclick="cfEsteMes()">Este mes</button>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px;">
+        <div class="lista-sobre" style="text-align:center;"><div style="font-size:12px; color:#8a8378;">Entró (retiros)</div><div style="font-size:20px; font-weight:800; color:#2f6d1f;">${CF_FMT(data.total_entradas)}</div></div>
+        <div class="lista-sobre" style="text-align:center;"><div style="font-size:12px; color:#8a8378;">Salió</div><div style="font-size:20px; font-weight:800; color:#9a3a1e;">${CF_FMT(data.total_salidas)}</div></div>
+      </div>
+      <div style="font-weight:700; margin-top:12px;">📥 Lo que entró (${(data.entradas || []).length})</div>
+      ${(data.entradas || []).length ? data.entradas.map(filaEnt).join('') : '<div style="color:#8a8378; font-size:13px;">Sin retiros en estas fechas.</div>'}
+      <div style="font-weight:700; margin-top:12px;">📤 Lo que salió (${(data.salidas || []).length})</div>
+      ${(data.salidas || []).length ? data.salidas.map(filaSal).join('') : '<div style="color:#8a8378; font-size:13px;">Sin salidas en estas fechas.</div>'}
+    </div>`);
+}
+window.pantallaCajaFuerte = pantallaCajaFuerte;
+
+function cfToggle(id) { const e = document.getElementById(id); if (e) e.style.display = e.style.display === 'none' ? 'block' : 'none'; }
+window.cfToggle = cfToggle;
+function cfRango() {
+  const d = document.getElementById('cf-desde').value, h = document.getElementById('cf-hasta').value;
+  if (d && h) pantallaCajaFuerte(d, h);
+}
+window.cfRango = cfRango;
+function cfEsteMes() { const h = fechaHoyISO(); pantallaCajaFuerte(h.slice(0, 8) + '01', h); }
+window.cfEsteMes = cfEsteMes;
+
+async function cfGuardarInicial() {
+  const v = Number(document.getElementById('cf-inicial').value);
+  const msg = document.getElementById('cf-msg');
+  if (!isFinite(v) || v < 0 || document.getElementById('cf-inicial').value === '') { msg.innerHTML = '<div class="msg msg-error">Poné cuánto hay (puede ser 0).</div>'; return; }
+  if (!confirm('Vas a dejar el saldo de la caja fuerte en ' + CF_FMT(v) + '. ¿Es lo que contaste?')) return;
+  const { error } = await sb.rpc('caja_fuerte_registrar', { p_tipo: 'INICIAL', p_monto: v, p_motivo: null, p_sobre: null, p_usuario: usuarioActual.nombre });
+  if (error) { msg.innerHTML = '<div class="msg msg-error">No se pudo guardar: ' + esc(error.message) + '</div>'; return; }
+  pantallaCajaFuerte();
+}
+window.cfGuardarInicial = cfGuardarInicial;
+
+async function cfGuardarSalida() {
+  const monto = Number(document.getElementById('cf-monto').value);
+  const motivo = document.getElementById('cf-motivo').value.trim();
+  const sobre = document.getElementById('cf-sobre').value.trim();
+  const msg = document.getElementById('cf-msg');
+  if (!(monto > 0)) { msg.innerHTML = '<div class="msg msg-error">Poné el monto.</div>'; return; }
+  if (!motivo && !sobre) { msg.innerHTML = '<div class="msg msg-error">Poné para qué es (o el número de sobre).</div>'; return; }
+  if (!confirm('Anotar salida de ' + CF_FMT(monto) + ' de la caja fuerte' + (motivo ? ' por "' + motivo + '"' : '') + (sobre ? ' (sobre ' + sobre + ')' : '') + '?')) return;
+  const { error } = await sb.rpc('caja_fuerte_registrar', { p_tipo: 'SALIDA', p_monto: monto, p_motivo: motivo, p_sobre: sobre, p_usuario: usuarioActual.nombre });
+  if (error) { msg.innerHTML = '<div class="msg msg-error">No se pudo guardar: ' + esc(error.message) + '</div>'; return; }
+  pantallaCajaFuerte();
+}
+window.cfGuardarSalida = cfGuardarSalida;
 
 // ============================================================
 // PEDIDOS WEB (portal de mayoristas/talleres) — 07/12/2026
