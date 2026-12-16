@@ -8263,7 +8263,7 @@ async function cargarProveedores(prefix) {
   if (!select) return;
   const { data } = await sb.from('proveedores').select('id, nombre').order('nombre');
   if (!data) return;
-  select.innerHTML = '<option value="">' + (prefix === 'ne' ? '— Elegí el proveedor —' : '— Sin especificar —') + '</option>' +
+  select.innerHTML = '<option value="">' + ((prefix === 'ne' || prefix === 'vd') ? '— Elegí el proveedor —' : '— Sin especificar —') + '</option>' +
     data.map(p => `<option value="${p.id}">${p.nombre}</option>`).join('');
 }
 window.cargarProveedores = cargarProveedores;
@@ -9513,10 +9513,10 @@ function pantallaVentaDirecta() {
       <label>Cantidad</label>
       <input type="number" id="vd-cantidad" placeholder="1" value="1" min="1">
 
-      <label>Proveedor (opcional, si el producto se lo compramos a alguien — para saber a quién recomprar)</label>
+      <label>Proveedor (obligatorio — quién hace o vende el producto; si lo hacemos nosotros: TANDEM)</label>
       <div style="display:flex; gap:8px; align-items:center;">
         <select id="vd-proveedor" style="flex:1;">
-          <option value="">— Sin especificar —</option>
+          <option value="">— Elegí el proveedor —</option>
         </select>
         <button type="button" onclick="toggleNuevoProveedor('vd')" style="flex:0 0 auto; width:auto; margin-top:0; padding:12px 14px; border:1.5px solid #e6ddc9; border-radius:8px; background:#fdfcf9; font-size:16px; cursor:pointer;">✏️</button>
       </div>
@@ -9759,6 +9759,12 @@ async function guardarVentaDirecta() {
     alert('⚠️ FALTA EL TIPO DE PRODUCTO\n\nNo se puede cargar la venta sin esto.\nEscribí en el casillero "Tipo de producto" y TOCÁ una de las opciones que aparecen en la lista.');
     const _campoTPvd = document.getElementById('vd-tipo-producto-busqueda');
     if (_campoTPvd) { _campoTPvd.scrollIntoView({ behavior: 'smooth', block: 'center' }); _campoTPvd.focus(); _campoTPvd.style.outline = '3px solid #c0392b'; }
+    return;
+  }
+  // (16/12/2026) El proveedor pasa a ser obligatorio también en Venta Directa.
+  if (!document.getElementById('vd-proveedor').value) {
+    msgBox.innerHTML = `<div class="msg msg-error">⚠️ Falta elegir el proveedor (si lo hacemos nosotros: TANDEM; composturas: Compostura).</div>`;
+    try { const c = document.getElementById('vd-proveedor'); c.scrollIntoView({ behavior: 'smooth', block: 'center' }); c.focus(); c.style.outline = '3px solid #c0392b'; } catch (e) {}
     return;
   }
 
