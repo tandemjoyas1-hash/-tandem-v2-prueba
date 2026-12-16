@@ -2368,7 +2368,7 @@ function buscarClienteEnEntrada() {
         return buscaTelefono && String(c.telefono || '').replace(/\D/g, '').includes(digitos);
       })
       .sort((a, b) => a.nombre.localeCompare(b.nombre))
-      .slice(0, 6);
+      .slice(0, 15);
 
     if (!data || data.length === 0) { box.innerHTML = ''; return; }
 
