@@ -5119,18 +5119,30 @@ async function nuevoMayoristaGuardar(forzar) {
   const tel = normalizarTelefonoAR(document.getElementById('nm-tel').value);
   if (nombre.length < 2) { msg.innerHTML = `<div class="msg msg-error">Falta el nombre.</div>`; return; }
   const norm = normalizarNombreCliente(nombre);
-  const todos = await traerClientesVisibles('id, nombre, tipo_cliente');
+  const todos = await traerClientesVisibles('id, nombre, tipo_cliente, telefono');
+  // (16/12/2026) Si el teléfono ya existe, es el mismo cliente: no se crea otro.
+  const dig = x => String(x || '').replace(/\D/g, '').slice(-10);
+  const mismoTel = tel ? (todos || []).filter(c => dig(c.telefono) && dig(c.telefono) === dig(tel)) : [];
+  if (mismoTel.length) {
+    const lista = mismoTel.slice(0, 5).map(c => `<li>${esc(c.nombre)} (${esc(etiquetaTipoCliente(c.tipo_cliente) || c.tipo_cliente || '')})</li>`).join('');
+    msg.innerHTML = `<div class="msg msg-error">⚠️ Ese teléfono ya está cargado en:<ul>${lista}</ul>Usá ese cliente en Entrada. Si hay que cambiarle el tipo, avisale a Mauricio.</div>`;
+    return;
+  }
+  // Nombres parecidos: solo avisa cuando son casi iguales (misma persona escrita distinto) o cuando uno contiene al otro
+  // y tiene nombre y apellido. Un nombre suelto ("Romina") ya no bloquea a todas las Rominas.
+  const palabras = t => t.split(/\s+/).filter(Boolean).length;
   const parecidos = (todos || []).filter(c => {
     const n = normalizarNombreCliente(c.nombre);
-    return n === norm || n.includes(norm) || norm.includes(n) ||
+    const corto = n.length <= norm.length ? n : norm;
+    return n === norm ||
+      ((n.includes(norm) || norm.includes(n)) && palabras(corto) >= 2 && corto.length >= 8) ||
       (Math.min(n.length, norm.length) >= 5 && distanciaLevenshtein(n, norm) <= 2);
   });
-  if (parecidos.length && !(forzar && usuarioActual.rol === 'ADMIN')) {
-    const lista = parecidos.slice(0, 8).map(c => `<li>${esc(c.nombre)} (${esc(etiquetaTipoCliente(c.tipo_cliente) || c.tipo_cliente || '')})</li>`).join('');
+  if (parecidos.length && !forzar) {
+    const lista = parecidos.slice(0, 8).map(c => `<li>${esc(c.nombre)} (${esc(etiquetaTipoCliente(c.tipo_cliente) || c.tipo_cliente || '')}${c.telefono ? ' · ' + esc(c.telefono) : ''})</li>`).join('');
     msg.innerHTML = `<div class="msg msg-error">⚠️ Ya existe algo parecido:<ul>${lista}</ul>
-      ${usuarioActual.rol === 'ADMIN'
-        ? `<button class="btn btn-gris" onclick="nuevoMayoristaGuardar(true)">Es otro distinto, crear igual</button>`
-        : `Si es el mismo, usá ese en Entrada. Si de verdad es otro, avisale a Mauricio.`}</div>`;
+      Si es la misma persona, usá ese en Entrada. Si es otra distinta:
+      <button class="btn btn-gris" onclick="nuevoMayoristaGuardar(true)">Es otro distinto, crear igual</button></div>`;
     return;
   }
   const { error } = await sb.from('clientes').insert({ nombre: limpiarNombreParaGuardar(nombre), tipo_cliente: tipo, telefono: tel || null });
