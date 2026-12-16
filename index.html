@@ -2771,7 +2771,7 @@ async function guardarNuevaEntrada() {
     return;
   }
   if (!proveedorId) {
-    msgBox.innerHTML = `<div class="msg msg-error">⚠️ Falta elegir el proveedor (si lo hacemos nosotros: TANDEM; composturas: Compostura).</div>`;
+    msgBox.innerHTML = `<div class="msg msg-error">⚠️ Falta elegir el proveedor (si lo hacemos nosotros, incluidas las composturas: TANDEM).</div>`;
     try { const c = document.getElementById('ne-proveedor'); c.scrollIntoView({ behavior: 'smooth', block: 'center' }); c.focus(); c.style.outline = '3px solid #c0392b'; } catch (e) {}
     return;
   }
@@ -9763,7 +9763,7 @@ async function guardarVentaDirecta() {
   }
   // (16/12/2026) El proveedor pasa a ser obligatorio también en Venta Directa.
   if (!document.getElementById('vd-proveedor').value) {
-    msgBox.innerHTML = `<div class="msg msg-error">⚠️ Falta elegir el proveedor (si lo hacemos nosotros: TANDEM; composturas: Compostura).</div>`;
+    msgBox.innerHTML = `<div class="msg msg-error">⚠️ Falta elegir el proveedor (si lo hacemos nosotros, incluidas las composturas: TANDEM).</div>`;
     try { const c = document.getElementById('vd-proveedor'); c.scrollIntoView({ behavior: 'smooth', block: 'center' }); c.focus(); c.style.outline = '3px solid #c0392b'; } catch (e) {}
     return;
   }
