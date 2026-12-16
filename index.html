@@ -7354,7 +7354,7 @@ async function pantallaEditarMovimiento(id) {
     pintarTipoProductoTexto('em');
   }
 
-  const { data: provs } = await sb.from('proveedores').select('id, nombre').order('nombre');
+  const { data: provs } = await sb.from('proveedores').select('id, nombre').eq('oculto', false).order('nombre');
   const selProv = document.getElementById('em-proveedor');
   if (provs) {
     selProv.innerHTML = '<option value="">— Sin especificar —</option>' +
@@ -8261,7 +8261,7 @@ window.pantallaEgreso = pantallaEgreso;
 async function cargarProveedores(prefix) {
   const select = document.getElementById(prefix + '-proveedor');
   if (!select) return;
-  const { data } = await sb.from('proveedores').select('id, nombre').order('nombre');
+  const { data } = await sb.from('proveedores').select('id, nombre').eq('oculto', false).order('nombre');
   if (!data) return;
   select.innerHTML = '<option value="">' + ((prefix === 'ne' || prefix === 'vd') ? '— Elegí el proveedor —' : '— Sin especificar —') + '</option>' +
     data.map(p => `<option value="${p.id}">${p.nombre}</option>`).join('');
