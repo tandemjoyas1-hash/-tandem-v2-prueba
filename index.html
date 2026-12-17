@@ -9866,7 +9866,8 @@ async function cargarCotizacionMetales() {
     { nombre: 'Compra plata inflada', v: val('PLATA_INFLADA'), unidad: 'por gramo', calc: true },
     { nombre: 'Compra al cliente oro 18kts', v: d18 === null ? null : d18 - CM_DESCUENTO_18, unidad: 'descarga − ' + fmt(CM_DESCUENTO_18), calc: true },
     { nombre: 'Compra al cliente oro bajo', v: dBajo === null ? null : dBajo - CM_DESCUENTO_BAJO, unidad: 'descarga − ' + fmt(CM_DESCUENTO_BAJO), calc: true },
-    { nombre: 'Precio granalla', v: val('GRANALLA'), unidad: 'por gramo' },
+    { nombre: 'Granalla Cristal', v: val('GRANALLA'), unidad: 'por gramo' },
+    { nombre: 'Granalla La Antigua', v: val('GRANALLA_ANTIGUA'), unidad: 'por gramo' },
     { nombre: 'Dólar del día', v: val('DOLAR'), unidad: '' }
   ];
   const cuando = x => x ? new Date(x).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
