@@ -9961,7 +9961,7 @@ async function pantallaCajaFuerte(desde, hasta) {
       <span><b>${cfFechaCorta(m.fecha)}</b> · ${esc(m.desc || 'Retiro')} <span style="color:#8a8378; font-size:12px;">(${esc(m.quien || '')})</span></span>
       <b style="color:#2f6d1f; white-space:nowrap;">+ ${CF_FMT(m.monto)}</b></div>`;
   const filaSal = m => `<div style="display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-top:1px solid #eee; font-size:14px;">
-      <span><b>${cfFechaCorta(m.fecha)}</b> · ${esc(m.motivo || 'Salida')}${m.sobre ? ' · sobre ' + esc(m.sobre) : ''} <span style="color:#8a8378; font-size:12px;">(${esc(m.quien || '')})</span></span>
+      <span><b>${cfFechaCorta(m.fecha)}</b> · ${esc(m.motivo || 'Salida')}${m.sobre ? ' · sobres ' + esc(m.sobre) : ''} <span style="color:#8a8378; font-size:12px;">(${esc(m.quien || '')})</span></span>
       <b style="color:#9a3a1e; white-space:nowrap;">− ${CF_FMT(m.monto)}</b></div>`;
   render(`${pintarUsuarioActual()}
     <div class="card">
@@ -9981,10 +9981,22 @@ async function pantallaCajaFuerte(desde, hasta) {
         <div id="cf-sacar" style="display:none; margin-top:8px;">
           <label>Monto</label>
           <input type="number" inputmode="decimal" id="cf-monto" placeholder="$">
-          <label>Para qué (ej: pago taller, compra metal)</label>
-          <input type="text" id="cf-motivo" placeholder="Motivo" autocomplete="off">
-          <label>Número de sobre (si fue para un trabajo)</label>
-          <input type="text" id="cf-sobre" placeholder="Opcional" autocomplete="off">
+          <label>Para qué</label>
+          <select id="cf-para" onchange="cfParaCambio()">
+            <option value="">Elegí...</option>
+            <option>Granalla</option>
+            <option>Pago Pachula</option>
+            <option>Honorarios contador</option>
+            <option>Gasto corriente</option>
+            <option>Personal</option>
+            <option value="OTRO">Otro (escribilo)</option>
+          </select>
+          <div id="cf-detalle-box" style="display:none;">
+            <label>Detalle (opcional)</label>
+            <input type="text" id="cf-motivo" placeholder="Ej: sierras Daniel" autocomplete="off">
+          </div>
+          <label>N° de sobres de plata que abriste</label>
+          <input type="text" id="cf-sobre" placeholder="Ej: 1, 2, 3, 5" autocomplete="off">
           <button class="btn btn-verde" onclick="cfGuardarSalida()">Guardar salida</button>
         </div>
         <div style="text-align:center; margin-top:8px;"><a href="#" style="font-size:12px; color:#8a8378;" onclick="cfToggle('cf-recontar'); return false;">Volví a contar y no coincide</a></div>
@@ -10019,6 +10031,12 @@ async function pantallaCajaFuerte(desde, hasta) {
 }
 window.pantallaCajaFuerte = pantallaCajaFuerte;
 
+function cfParaCambio() {
+  const v = document.getElementById('cf-para').value;
+  const box = document.getElementById('cf-detalle-box');
+  if (box) box.style.display = (v && v !== 'Personal') ? 'block' : 'none';
+}
+window.cfParaCambio = cfParaCambio;
 function cfToggle(id) { const e = document.getElementById(id); if (e) e.style.display = e.style.display === 'none' ? 'block' : 'none'; }
 window.cfToggle = cfToggle;
 function cfRango() {
@@ -10042,11 +10060,15 @@ window.cfGuardarInicial = cfGuardarInicial;
 
 async function cfGuardarSalida() {
   const monto = Number(document.getElementById('cf-monto').value);
-  const motivo = document.getElementById('cf-motivo').value.trim();
-  const sobre = document.getElementById('cf-sobre').value.trim();
+  const para = document.getElementById('cf-para').value;
+  const detalle = document.getElementById('cf-motivo').value.trim();
+  const esPersonal = para === 'Personal';
+  const motivo = esPersonal ? 'Personal' : (para === 'OTRO' ? detalle : (para + (detalle ? ' - ' + detalle : '')));
+  const sobre = esPersonal ? '' : document.getElementById('cf-sobre').value.trim();
   const msg = document.getElementById('cf-msg');
   if (!(monto > 0)) { msg.innerHTML = '<div class="msg msg-error">Poné el monto.</div>'; return; }
-  if (!motivo && !sobre) { msg.innerHTML = '<div class="msg msg-error">Poné para qué es (o el número de sobre).</div>'; return; }
+  if (!para) { msg.innerHTML = '<div class="msg msg-error">Elegí para qué es.</div>'; return; }
+  if (!motivo) { msg.innerHTML = '<div class="msg msg-error">Escribí para qué es.</div>'; return; }
   if (!confirm('Anotar salida de ' + CF_FMT(monto) + ' de la caja fuerte' + (motivo ? ' por "' + motivo + '"' : '') + (sobre ? ' (sobre ' + sobre + ')' : '') + '?')) return;
   const { error } = await sb.rpc('caja_fuerte_registrar', { p_tipo: 'SALIDA', p_monto: monto, p_motivo: motivo, p_sobre: sobre, p_usuario: usuarioActual.nombre });
   if (error) { msg.innerHTML = '<div class="msg msg-error">No se pudo guardar: ' + esc(error.message) + '</div>'; return; }
