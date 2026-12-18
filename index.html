@@ -2705,6 +2705,11 @@ async function guardarNuevaEntrada() {
     msgBox.innerHTML = `<div class="msg msg-error">Falta el N° de sobre.</div>`;
     return;
   }
+  // (18/12/2026) Una compostura nunca es "diseño único" (después no se puede entregar sin foto de catálogo)
+  if (/compostura/i.test(tipoProducto || '') && document.getElementById('ne-diseno-unico').checked) {
+    msgBox.innerHTML = `<div class="msg msg-error">⚠️ Es una COMPOSTURA: sacá el tilde de "Diseño único" (ese tilde es solo para creaciones nuevas).</div>`;
+    return;
+  }
   // La fecha de entrega al cliente no puede ser anterior a hoy (se la mandamos por WhatsApp)
   if (paraElDia && paraElDia < fechaHoyISO()) {
     msgBox.innerHTML = `<div class="msg msg-error">⚠️ La fecha de entrega (${fechaCortaAR(paraElDia)}) ya pasó. Corregila en "Para el día" antes de guardar.</div>`;
