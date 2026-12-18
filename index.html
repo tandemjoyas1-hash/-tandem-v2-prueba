@@ -4328,18 +4328,9 @@ function pantallaListoLista() {
       <div id="rg-resultado"></div>
 
       <hr style="margin:20px 0; border:none; border-top:1px solid #eee;">
-      <label>🔍 Buscar sobre en taller (por número o cliente)</label>
-      <input type="text" id="rg-buscar" placeholder="Ej: Georgi, o 4801" oninput="buscarSobresPendientesEtapa('rg-buscar', 'rg-buscar-resultado', 'rg-sobres', true)">
-      <div id="rg-buscar-resultado" style="margin-top:8px;"></div>
-
-      <div style="text-align:center; margin-top:12px;">
-        <a href="#" onclick="cargarTodosPendientesEtapa('rg-buscar-resultado', 'rg-sobres', true); return false;" style="font-size:13px; color:#8a8378;">Ver todos los que están en taller</a>
-      </div>
-
-      <hr style="margin:20px 0; border:none; border-top:1px solid #eee;">
       <div class="sub"><b>Buscar para pasar a otra etapa (Grabado, Daniel, Pachula…)</b><br>También sirve para uno solo, con precio a cargar o varios ítems distintos:</div>
       <input type="text" id="rg-sobre-individual" placeholder="N° de sobre">
-      <button class="btn btn-outline" onclick="buscarSobreParaListo()">🔍 Buscar para pasar a otra etapa</button>
+      <button class="btn btn-verde" onclick="buscarSobreParaListo()">🔍 Buscar para pasar a otra etapa</button>
       <div id="rg-individual-resultado"></div>
     </div>
   `);
