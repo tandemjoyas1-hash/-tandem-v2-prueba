@@ -900,6 +900,11 @@ function pantallaNuevaEntrada() {
         ✨ Diseño único / personalizado — tildar solo si es una creación (no sale sin foto para el catálogo)
       </label>
 
+      <label style="display:flex; align-items:center; gap:8px; margin-top:10px;">
+        <input type="checkbox" id="ne-fundicion" style="width:auto; margin:0;" onchange="toggleFundicionEntrada()">
+        🔥 Es pedido de FUNDICIÓN (tarda más: la fecha de entrega se alarga y el sobre queda en "Pedido de fundición")
+      </label>
+
       <label>📅 Fecha de entrega AL CLIENTE (se puede cambiar)</label>
       <input type="date" id="ne-para-el-dia" onchange="_fechaEntregaManual = true; mostrarFechaTaller()">
       <div id="ne-fecha-mayor-aviso" style="display:none; font-size:13px; font-weight:700; color:#b00020; margin-top:4px;">📅 Cliente mayorista / taller: elegí la fecha en el calendario (no se completa sola).</div>
@@ -2414,6 +2419,25 @@ function aplicarFechaSegunTipoCliente() {
 }
 window.aplicarFechaSegunTipoCliente = aplicarFechaSegunTipoCliente;
 
+// (21/12/2026) Pedido de fundición: tarda más. Al tildar, la fecha de entrega pasa a +15 días hábiles
+// (si nadie la eligió a mano... o si la había puesto el sistema) y el destino queda en "Pedido de fundición".
+const DIAS_HABILES_FUNDICION = 15;
+function toggleFundicionEntrada() {
+  const on = document.getElementById('ne-fundicion').checked;
+  const f = document.getElementById('ne-para-el-dia');
+  const dest = document.getElementById('ne-destino');
+  const esMayor = ['MAYORISTA', 'TALLER'].includes((document.getElementById('ne-tipo-cliente') || {}).value);
+  if (on) {
+    if (dest) dest.value = 'PEDIDO DE FUNDICIÓN';
+    if (!_fechaEntregaManual && !esMayor) f.value = sumarDiasHabiles(fechaHoyISO(), DIAS_HABILES_FUNDICION);
+  } else {
+    if (dest && dest.value === 'PEDIDO DE FUNDICIÓN') dest.value = '';
+    if (!_fechaEntregaManual && !esMayor) f.value = sumarDiasHabiles(fechaHoyISO(), 5);
+  }
+  mostrarFechaTaller();
+}
+window.toggleFundicionEntrada = toggleFundicionEntrada;
+
 let _clienteElegidoEntrada = null; // (17/11/2026) cliente tocado en las sugerencias: se usa para ofrecer su dirección guardada
 function elegirClienteEnEntrada(nombre, tipoCliente, telefono, clienteId) {
   _clienteElegidoEntrada = clienteId ? { id: clienteId, nombre: nombre } : null;
@@ -3024,6 +3048,7 @@ async function guardarNuevaEntrada() {
   document.getElementById('ne-trabajo').value = '';
   limpiarItemsEntrada();
   document.getElementById('ne-destino').value = '';
+  { const fu = document.getElementById('ne-fundicion'); if (fu) fu.checked = false; }
   _fechaEntregaManual = false;
   document.getElementById('ne-para-el-dia').value = sumarDiasHabiles(fechaHoyISO(), 5);
   aplicarFechaSegunTipoCliente();
