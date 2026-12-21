@@ -913,6 +913,8 @@ function pantallaNuevaEntrada() {
         <option value="GRABADO">✏️ Grabado</option>
         <option value="DISEÑO">🎨 Diseño</option>
         <option value="Laureano">🧪 Banco de Laureano</option>
+        <option value="CANASTO DE SEÑAS">🧺 Canasto de señas (retirar en proveedor)</option>
+        <option value="PEDIDO DE FUNDICIÓN">🔥 Pedido de fundición</option>
       </select>
 
       <label>Tipo de producto — escribí y TOCÁ una opción de la lista que aparece</label>
@@ -4099,6 +4101,8 @@ function pantallaTaller() {
         <option value="GRABADO">✏️ Grabado</option>
         <option value="DISEÑO">🎨 Diseño</option>
         <option value="Laureano">🧪 Banco de Laureano</option>
+        <option value="CANASTO DE SEÑAS">🧺 Canasto de señas (retirar en proveedor)</option>
+        <option value="PEDIDO DE FUNDICIÓN">🔥 Pedido de fundición</option>
       </select>
       <button class="btn btn-verde" onclick="bajarATallerLote()">Bajar al taller</button>
       <div id="bt-resultado"></div>
@@ -4205,7 +4209,7 @@ async function bajarATallerLote() {
   const orfebre = document.getElementById('bt-orfebre').value;
 
   if (numeros.length === 0) { resBox.innerHTML = `<div class="msg msg-error">Escribí al menos un N° de sobre.</div>`; return; }
-  if (!orfebre) { resBox.innerHTML = `<div class="msg msg-error">⚠️ Falta elegir el orfebre (Daniel, Pachula, Grabado, Diseño o Banco de Laureano).</div>`; return; }
+  if (!orfebre) { resBox.innerHTML = `<div class="msg msg-error">⚠️ Falta elegir el orfebre (Daniel, Pachula, Grabado, Diseño, Banco de Laureano, Canasto de señas o Pedido de fundición).</div>`; return; }
 
   _bajarTallerLoteEnCurso = true;
   resBox.innerHTML = `<div class="msg">⏳ Guardando... no vuelvas a tocar el botón</div>`;
@@ -4491,6 +4495,8 @@ async function buscarSobreParaListo() {
         <option value="DISEÑO">🎨 Pasa a Diseño</option>
         <option value="GRABADO">✏️ Pasa a Grabado</option>
         <option value="Laureano">🧪 Pasa al banco de Laureano</option>
+        <option value="CANASTO DE SEÑAS">🧺 Pasa al canasto de señas (retirar en proveedor)</option>
+        <option value="PEDIDO DE FUNDICIÓN">🔥 Pasa a pedido de fundición</option>
       </select>
       <button class="btn btn-verde" onclick="marcarListo('${s.id}', '${s.numero}')">✅ Dar como listo (si elegiste pasarlo a otro lado, NO queda listo)</button>
       <div id="msg-${s.id}"></div>
@@ -5597,6 +5603,8 @@ function pantallaBuscarSobre() {
 
       <div style="text-align:center; margin-top:16px;">
         <a href="#" onclick="cargarTodosLosSobres(); return false;" style="font-size:13px; color:#8a8378;">📋 Ver todos los sobres activos</a>
+        &nbsp;·&nbsp;<a href="#" onclick="cargarTodosLosSobres('CANASTO DE SEÑAS'); return false;" style="font-size:13px; color:#8a8378;">🧺 Canasto de señas</a>
+        &nbsp;·&nbsp;<a href="#" onclick="cargarTodosLosSobres('PEDIDO DE FUNDICIÓN'); return false;" style="font-size:13px; color:#8a8378;">🔥 Pedidos de fundición</a>
       </div>
       <div id="bs-todos-lista"></div>
     </div>
@@ -5881,22 +5889,26 @@ function estadoDeSobre(s) {
   if (s.fecha_salida) return '✅ Retirado';
   if (s.listo) return '🟢 Listo para retirar';
   if (s.salida_taller_at) return '📦 En el local — falta controlar';
+  if (s.baja_taller && s.orfebre === 'CANASTO DE SEÑAS') return '🧺 En el canasto de señas — hay que retirarlo en el proveedor';
+  if (s.baja_taller && s.orfebre === 'PEDIDO DE FUNDICIÓN') return '🔥 Pedido de fundición';
   if (s.baja_taller) return '🛠 En taller (' + (s.orfebre || '') + ')';
   return '🆕 Recién ingresado';
 }
 
-async function cargarTodosLosSobres() {
+async function cargarTodosLosSobres(lugar) {
   const listaBox = document.getElementById('bs-todos-lista');
   listaBox.innerHTML = `<div class="msg">Cargando...</div>`;
 
-  const { data: sobres, error } = await sb
+  let consulta = sb
     .from('sobres')
     .select('numero, descripcion, baja_taller, orfebre, listo, fecha_salida, fecha_entrada, salida_taller_at, tipo_cliente, canal, clientes(nombre)')
     .is('fecha_salida', null)
     .order('fecha_entrada');
+  if (lugar) consulta = consulta.eq('orfebre', lugar).not('baja_taller', 'is', null).is('salida_taller_at', null);
+  const { data: sobres, error } = await consulta;
 
   if (error) { listaBox.innerHTML = `<div class="msg msg-error">${error.message}</div>`; return; }
-  if (!sobres || sobres.length === 0) { listaBox.innerHTML = `<div class="vacio">No hay sobres activos ahora mismo 🎉</div>`; return; }
+  if (!sobres || sobres.length === 0) { listaBox.innerHTML = `<div class="vacio">${lugar ? 'No hay sobres en ' + lugar.toLowerCase() + ' ahora mismo.' : 'No hay sobres activos ahora mismo 🎉'}</div>`; return; }
 
   listaBox.innerHTML = sobres.map(s => `
     <div class="lista-sobre" onclick="document.getElementById('bs-numero').value='${s.numero}'; buscarSobreDetalle(); window.scrollTo({top:0, behavior:'smooth'});" style="cursor:pointer;">
@@ -6158,6 +6170,8 @@ async function buscarSobreDetalle() {
           <option value="DISEÑO">Diseño</option>
           <option value="GRABADO">Grabado</option>
           <option value="Laureano">Banco de Laureano</option>
+          <option value="CANASTO DE SEÑAS">🧺 Canasto de señas (retirar en proveedor)</option>
+          <option value="PEDIDO DE FUNDICIÓN">🔥 Pedido de fundición</option>
         </select>
         <button class="btn btn-verde" style="margin-top:10px;" onclick="confirmarTrabajoRetorno('${s.id}', '${s.numero}')">Confirmar retorno</button>
         <div id="retorno-msg"></div>
