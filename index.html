@@ -8197,6 +8197,18 @@ window.confirmarPagoParcial = confirmarPagoParcial;
 // ============================================================
 // PANTALLA 11: Egreso — gastos, packaging, retiros de caja, etc.
 // ============================================================
+// (21/12/2026) Tipo de gasto obligatorio al cargar un egreso. Los "Taller: ..." se suman juntos en GASTOS.
+const TIPOS_GASTO = ['Taller: Granalla', 'Taller: Oro', 'Taller: Plata y metal', 'Taller: Latón', 'Taller: Alpaca',
+  'Taller: Cadenas y acero', 'Taller: Herramientas (sierras, limas, lija)', 'Taller: Gas y químicos (garrafa, oxígeno, bórax, ácidos)', 'Taller: Piedras',
+  'Mercadería para reventa', 'Packaging', 'Envíos y correo', 'Servicios del local (luz, agua, internet, expensas, alquiler)', 'Impuestos y tasas (AFIP, rentas, comercio e industria)', 'Gremios y honorarios (contador, asociación gremial)',
+  'Importación', 'Arreglos y equipos', 'Comida, limpieza y varios', 'Devolución de seña', 'Otros'];
+function egMostrarTipoGasto() {
+  const cod = parseInt(document.getElementById('eg-tipo').value);
+  const box = document.getElementById('eg-tipo-gasto-box');
+  if (box) box.style.display = (cod === 500 || cod === 551) ? 'none' : 'block';
+}
+window.egMostrarTipoGasto = egMostrarTipoGasto;
+
 function pantallaEgreso() {
   render(`
     ${pintarUsuarioActual()}
@@ -8205,13 +8217,21 @@ function pantallaEgreso() {
       <div class="sub">Gastos, packaging, retiro de caja, etc.</div>
 
       <label>Tipo de egreso</label>
-      <select id="eg-tipo">
+      <select id="eg-tipo" onchange="egMostrarTipoGasto()">
         <option value="200">Packaging</option>
         <option value="500">Diferencia de caja</option>
         <option value="551">Retiro de caja (la plata se guarda)</option>
         <option value="550">Gasto / sale de caja</option>
         <option value="0">Otro / gasto general</option>
       </select>
+
+      <div id="eg-tipo-gasto-box">
+        <label>Tipo de gasto (obligatorio)</label>
+        <select id="eg-tipo-gasto">
+          <option value="">— Elegí el tipo de gasto —</option>
+          ${TIPOS_GASTO.map(t => `<option>${t}</option>`).join('')}
+        </select>
+      </div>
 
       <label>Descripción</label>
       <input type="text" id="eg-descripcion" placeholder="Ej: compra de bolsitas, alquiler, etc.">
@@ -8304,6 +8324,9 @@ async function guardarEgreso() {
   const medioPago = document.getElementById('eg-medio').value;
 
   if (!descripcion) { msgBox.innerHTML = `<div class="msg msg-error">Falta la descripción.</div>`; return; }
+  const pideTipoGasto = codigo !== 500 && codigo !== 551;
+  const tipoGasto = pideTipoGasto ? (document.getElementById('eg-tipo-gasto').value || '') : '';
+  if (pideTipoGasto && !tipoGasto) { msgBox.innerHTML = `<div class="msg msg-error">⚠️ Elegí el tipo de gasto.</div>`; return; }
   if (monto <= 0) { msgBox.innerHTML = `<div class="msg msg-error">Poné un monto mayor a cero.</div>`; return; }
 
   msgBox.innerHTML = `<div class="msg">Guardando...</div>`;
@@ -8311,6 +8334,7 @@ async function guardarEgreso() {
   const { error } = await sb.from('movimientos_caja').insert({
     vendedora: usuarioActual.nombre,
     codigo: codigo || null,
+    tipo_gasto: tipoGasto || null,
     descripcion: descripcion,
     ingresa_egresa: 'EGRESA',
     medio_pago: medioPago,
@@ -8325,6 +8349,7 @@ async function guardarEgreso() {
   document.getElementById('eg-descripcion').value = '';
   document.getElementById('eg-monto').value = '';
   document.getElementById('eg-proveedor').value = '';
+  document.getElementById('eg-tipo-gasto').value = '';
 }
 window.guardarEgreso = guardarEgreso;
 
@@ -9022,6 +9047,7 @@ async function pantallaGastos(mantenerMes) {
   const color = ganancia >= 0 ? '#2f5c3d' : '#a03a2a';
   const cats = data.gastos || [];
   const sinClas = cats.find(c => c.categoria === 'Sin clasificar');
+  const totalTaller = cats.filter(c => /^Taller/.test(c.categoria) || c.categoria === 'Metal y materia prima').reduce((a, c) => a + Number(c.total || 0), 0);
   const ymNombre = pfNombreMes(_gsMes);
 
   const filaCat = (c, i) => {
@@ -9078,6 +9104,7 @@ async function pantallaGastos(mantenerMes) {
 
     ${sinClas ? `<div class="msg msg-error">⚠️ Hay ${sinClas.cant} gasto(s) sin clasificar por ${pfPlata(sinClas.total)}. Tocá "Sin clasificar" para verlos y decime en qué categoría van.</div>` : ''}
 
+    ${totalTaller ? `<div style="border:1px solid #c9a44c; background:#fffaf0; border-radius:10px; padding:8px 10px; margin-top:10px; display:flex; justify-content:space-between;"><span>🔨 <b>Taller</b> (materiales, herramientas, gas, piedras)</span><b>${pfPlata(totalTaller)}</b></div>` : ''}
     <h3 style="margin:14px 0 6px;">En qué se gastó</h3>
     ${cats.length ? cats.map(filaCat).join('') : '<div class="vacio">No hay gastos cargados este mes.</div>'}
 
