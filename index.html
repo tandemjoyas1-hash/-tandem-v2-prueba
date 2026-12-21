@@ -638,7 +638,7 @@ function buscarFotoSobre() {
   _timeoutVerFoto = setTimeout(async () => {
     const { data: s, error } = await sb
       .from('sobres')
-      .select('id, numero, descripcion, foto_referencia, para_el_dia, listo, fecha_salida, diseno_unico, foto_catalogo_ok, baja_taller, salida_taller_at')
+      .select('id, numero, descripcion, foto_referencia, para_el_dia, fecha_entrada, fundicion, listo, fecha_salida, diseno_unico, foto_catalogo_ok, baja_taller, salida_taller_at')
       .eq('numero', normalizarSobre(numero))
       .maybeSingle();
 
@@ -650,11 +650,11 @@ function buscarFotoSobre() {
     // lo que hacía parecer que el taller todavía tenía tiempo).
     const fechaEntregaHtml = (() => {
       if (!s.para_el_dia) return '';
-      const limiteTaller = fechaTallerSinAjustar(s.para_el_dia);
+      const limiteTaller = limiteTallerDe(s.para_el_dia, s.fundicion, s.fecha_entrada);
       const atrasado = limiteTaller && limiteTaller < fechaHoyISO() && !s.listo && !s.fecha_salida;
       const lineaTaller = atrasado
         ? `<div style="text-align:center; margin-top:8px; font-size:16px; font-weight:700; color:#b23b3b;">⚠️ Atrasado: tenía que estar listo el ${fechaCortaAR(limiteTaller)}</div>`
-        : `<div style="text-align:center; margin-top:8px; font-size:16px; font-weight:700; color:#7a5c00;">🔧 Tener listo el ${fechaCortaAR(fechaTaller(s.para_el_dia))}</div>`;
+        : `<div style="text-align:center; margin-top:8px; font-size:16px; font-weight:700; color:#7a5c00;">🔧 Tener listo el ${fechaCortaAR(fechaTallerDe(s.para_el_dia, s.fundicion, s.fecha_entrada))}${s.fundicion ? ' (🔥 fundición)' : ''}</div>`;
       return lineaTaller + `<div style="text-align:center; font-size:13px; color:#777;">Cliente retira el ${fechaCortaAR(s.para_el_dia)}</div>`;
     })();
 
@@ -900,6 +900,11 @@ function pantallaNuevaEntrada() {
         ✨ Diseño único / personalizado — tildar solo si es una creación (no sale sin foto para el catálogo)
       </label>
 
+      <label style="display:flex; align-items:center; gap:8px; margin-top:10px;">
+        <input type="checkbox" id="ne-fundicion" style="width:auto; margin:0;" onchange="toggleFundicionEntrada()">
+        🔥 Es pedido de FUNDICIÓN (tarda más: la fecha de entrega se alarga y el sobre queda en "Pedido de fundición")
+      </label>
+
       <label>📅 Fecha de entrega AL CLIENTE (se puede cambiar)</label>
       <input type="date" id="ne-para-el-dia" onchange="_fechaEntregaManual = true; mostrarFechaTaller()">
       <div id="ne-fecha-mayor-aviso" style="display:none; font-size:13px; font-weight:700; color:#b00020; margin-top:4px;">📅 Cliente mayorista / taller: elegí la fecha en el calendario (no se completa sola).</div>
@@ -915,6 +920,7 @@ function pantallaNuevaEntrada() {
         <option value="Laureano">🧪 Banco de Laureano</option>
         <option value="CANASTO DE SEÑAS">🧺 Canasto de señas (retirar en proveedor)</option>
         <option value="PEDIDO DE FUNDICIÓN">🔥 Pedido de fundición</option>
+        <option value="DISEÑO A CONFIRMAR">🎨 Diseño a confirmar (con el cliente)</option>
       </select>
 
       <label>Tipo de producto — escribí y TOCÁ una opción de la lista que aparece</label>
@@ -2414,6 +2420,25 @@ function aplicarFechaSegunTipoCliente() {
 }
 window.aplicarFechaSegunTipoCliente = aplicarFechaSegunTipoCliente;
 
+// (21/12/2026) Pedido de fundición: tarda más. Al tildar, la fecha de entrega pasa a +10 días hábiles
+// (si nadie la eligió a mano... o si la había puesto el sistema) y el destino queda en "Pedido de fundición".
+const DIAS_HABILES_FUNDICION = 10;
+function toggleFundicionEntrada() {
+  const on = document.getElementById('ne-fundicion').checked;
+  const f = document.getElementById('ne-para-el-dia');
+  const dest = document.getElementById('ne-destino');
+  const esMayor = ['MAYORISTA', 'TALLER'].includes((document.getElementById('ne-tipo-cliente') || {}).value);
+  if (on) {
+    if (dest) dest.value = 'PEDIDO DE FUNDICIÓN';
+    if (!_fechaEntregaManual && !esMayor) f.value = sumarDiasHabiles(fechaHoyISO(), DIAS_HABILES_FUNDICION);
+  } else {
+    if (dest && dest.value === 'PEDIDO DE FUNDICIÓN') dest.value = '';
+    if (!_fechaEntregaManual && !esMayor) f.value = sumarDiasHabiles(fechaHoyISO(), 5);
+  }
+  mostrarFechaTaller();
+}
+window.toggleFundicionEntrada = toggleFundicionEntrada;
+
 let _clienteElegidoEntrada = null; // (17/11/2026) cliente tocado en las sugerencias: se usa para ofrecer su dirección guardada
 function elegirClienteEnEntrada(nombre, tipoCliente, telefono, clienteId) {
   _clienteElegidoEntrada = clienteId ? { id: clienteId, nombre: nombre } : null;
@@ -2867,6 +2892,7 @@ async function guardarNuevaEntrada() {
       canal: canal,
       para_cliente_de: (tipoCliente === 'MAYORISTA' ? (document.getElementById('ne-para-cliente-de').value || '').trim() : '') || null,
       diseno_unico: document.getElementById('ne-diseno-unico').checked,
+      fundicion: !!(document.getElementById('ne-fundicion') && document.getElementById('ne-fundicion').checked),
       envio_nombre: envioDatos ? envioDatos.nombre : null,
       envio_provincia: envioDatos ? envioDatos.provincia : null,
       envio_localidad: envioDatos ? envioDatos.localidad : null,
@@ -2996,6 +3022,8 @@ async function guardarNuevaEntrada() {
     trabajo: trabajo,
     cantidad: cantidad,
     paraElDia: paraElDia,
+    fundicion: document.getElementById('ne-fundicion') ? document.getElementById('ne-fundicion').checked : false,
+    fechaEntrada: fechaHoyISO(),
     total: total,
     costoEnvio: costoEnvio,
     sena: sena,
@@ -3024,6 +3052,7 @@ async function guardarNuevaEntrada() {
   document.getElementById('ne-trabajo').value = '';
   limpiarItemsEntrada();
   document.getElementById('ne-destino').value = '';
+  { const fu = document.getElementById('ne-fundicion'); if (fu) fu.checked = false; }
   _fechaEntregaManual = false;
   document.getElementById('ne-para-el-dia').value = sumarDiasHabiles(fechaHoyISO(), 5);
   aplicarFechaSegunTipoCliente();
@@ -3117,7 +3146,7 @@ function armarHtmlComprobante(c) {
     <div class="hoja"><div class="marco" style="padding:5mm;">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;border-bottom:0.5mm solid #111;padding-bottom:1.5mm;margin-bottom:1mm;">
         <b style="font-size:28px;">#${esc(c.numero)}</b>
-        <span style="font-size:13px;font-weight:700;text-align:center;flex:1;">${esc(c.cliente || '')}<br>TENER LISTO: ${esc(fechaIsoALinda(fechaTaller(c.paraElDia)))}</span>
+        <span style="font-size:13px;font-weight:700;text-align:center;flex:1;">${esc(c.cliente || '')}<br>TENER LISTO: ${esc(fechaIsoALinda(fechaTallerDe(c.paraElDia, c.fundicion, c.fechaEntrada)))}</span>
         <span style="font-size:11px;font-weight:700;">PLANILLA ${pi + 1}/${paginas.length}</span>
       </div>
       <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
@@ -3230,7 +3259,7 @@ function armarHtmlComprobante(c) {
       <div style="display:flex;justify-content:center;margin:2px 0 6px;">
         <span style="border:0.5mm solid #111;border-radius:2mm;padding:1mm 3mm;font-size:15px;font-weight:900;${c.canal === 'REDES_ENVIO' ? 'background:#111;color:#fff;' : ''}">${c.canal === 'REDES_ENVIO' ? '📦 CON ENVÍO' : 'SIN ENVÍO'}</span>
       </div>
-      <div class="t-fecha">TENER LISTO: ${esc(fechaIsoALinda(fechaTaller(c.paraElDia)))}</div>
+      <div class="t-fecha">TENER LISTO: ${esc(fechaIsoALinda(fechaTallerDe(c.paraElDia, c.fundicion, c.fechaEntrada)))}</div>
       <div style="position:absolute;top:5mm;left:5mm;text-align:left;font-size:27px;font-weight:900;color:#000;line-height:1;"><small style="display:block;font-size:11px;font-weight:700;letter-spacing:0.5px;">CLIENTE</small>${c.tipoCliente === 'MAYORISTA' ? 'POR<br>MAYOR' : c.tipoCliente === 'TALLER' ? 'TALLER' : 'POR<br>MENOR'}</div>
       ${c.vendedora ? '<div class="t-cargo"><small>ENCARGADO POR</small>' + esc(c.vendedora) + '</div>' : ''}
       <div class="t-cliente">${esc(c.cliente || '')}</div>
@@ -3580,7 +3609,7 @@ window.abrirImprimirMovimiento = abrirImprimirMovimiento;
 async function reimprimirComprobante(sobreId, soloTaller, hojaRecibo, soloCliente, soloEnvio) {
   const { data: s, error } = await sb
     .from('sobres')
-    .select('numero, descripcion, precio_total, fecha_entrada, para_el_dia, canal, orfebre, envio_nombre, envio_provincia, envio_localidad, envio_direccion, envio_cp, envio_telefono, envio_email, para_cliente_de, tipo_cliente, clientes(nombre, telefono)')
+    .select('numero, descripcion, precio_total, fecha_entrada, para_el_dia, canal, orfebre, fundicion, envio_nombre, envio_provincia, envio_localidad, envio_direccion, envio_cp, envio_telefono, envio_email, para_cliente_de, tipo_cliente, clientes(nombre, telefono)')
     .eq('id', sobreId).single();
   if (error || !s) { alert('No se pudo cargar el sobre para reimprimir.'); return; }
   // (27/11/2026) Con datos de envío ya cargados no se imprime nada (van en MiCorreo). Sin datos, "Solo hoja de envío" imprime la lisa.
@@ -3625,6 +3654,8 @@ async function reimprimirComprobante(sobreId, soloTaller, hojaRecibo, soloClient
     trabajo: s.descripcion,
     cantidad: 1,
     paraElDia: s.para_el_dia,
+    fundicion: !!s.fundicion,
+    fechaEntrada: s.fecha_entrada,
     total: s.precio_total,
     costoEnvio: ((itemsRep || []).find(it => /^env[ií]o$/i.test(String(it.descripcion || '').trim())) || {}).precio || 0,
     sena: sena,
@@ -4103,6 +4134,7 @@ function pantallaTaller() {
         <option value="Laureano">🧪 Banco de Laureano</option>
         <option value="CANASTO DE SEÑAS">🧺 Canasto de señas (retirar en proveedor)</option>
         <option value="PEDIDO DE FUNDICIÓN">🔥 Pedido de fundición</option>
+        <option value="DISEÑO A CONFIRMAR">🎨 Diseño a confirmar (con el cliente)</option>
       </select>
       <button class="btn btn-verde" onclick="bajarATallerLote()">Bajar al taller</button>
       <div id="bt-resultado"></div>
@@ -4209,7 +4241,7 @@ async function bajarATallerLote() {
   const orfebre = document.getElementById('bt-orfebre').value;
 
   if (numeros.length === 0) { resBox.innerHTML = `<div class="msg msg-error">Escribí al menos un N° de sobre.</div>`; return; }
-  if (!orfebre) { resBox.innerHTML = `<div class="msg msg-error">⚠️ Falta elegir el orfebre (Daniel, Pachula, Grabado, Diseño, Banco de Laureano, Canasto de señas o Pedido de fundición).</div>`; return; }
+  if (!orfebre) { resBox.innerHTML = `<div class="msg msg-error">⚠️ Falta elegir el orfebre (Daniel, Pachula, Grabado, Diseño, Banco de Laureano, Canasto de señas, Pedido de fundición o Diseño a confirmar).</div>`; return; }
 
   _bajarTallerLoteEnCurso = true;
   resBox.innerHTML = `<div class="msg">⏳ Guardando... no vuelvas a tocar el botón</div>`;
@@ -4497,6 +4529,7 @@ async function buscarSobreParaListo() {
         <option value="Laureano">🧪 Pasa al banco de Laureano</option>
         <option value="CANASTO DE SEÑAS">🧺 Pasa al canasto de señas (retirar en proveedor)</option>
         <option value="PEDIDO DE FUNDICIÓN">🔥 Pasa a pedido de fundición</option>
+        <option value="DISEÑO A CONFIRMAR">🎨 Pasa a diseño a confirmar (con el cliente)</option>
       </select>
       <button class="btn btn-verde" onclick="marcarListo('${s.id}', '${s.numero}')">✅ Dar como listo (si elegiste pasarlo a otro lado, NO queda listo)</button>
       <div id="msg-${s.id}"></div>
@@ -5605,6 +5638,7 @@ function pantallaBuscarSobre() {
         <a href="#" onclick="cargarTodosLosSobres(); return false;" style="font-size:13px; color:#8a8378;">📋 Ver todos los sobres activos</a>
         &nbsp;·&nbsp;<a href="#" onclick="cargarTodosLosSobres('CANASTO DE SEÑAS'); return false;" style="font-size:13px; color:#8a8378;">🧺 Canasto de señas</a>
         &nbsp;·&nbsp;<a href="#" onclick="cargarTodosLosSobres('PEDIDO DE FUNDICIÓN'); return false;" style="font-size:13px; color:#8a8378;">🔥 Pedidos de fundición</a>
+        &nbsp;·&nbsp;<a href="#" onclick="cargarTodosLosSobres('DISEÑO A CONFIRMAR'); return false;" style="font-size:13px; color:#8a8378;">🎨 Diseños a confirmar</a>
       </div>
       <div id="bs-todos-lista"></div>
     </div>
@@ -5891,6 +5925,7 @@ function estadoDeSobre(s) {
   if (s.salida_taller_at) return '📦 En el local — falta controlar';
   if (s.baja_taller && s.orfebre === 'CANASTO DE SEÑAS') return '🧺 En el canasto de señas — hay que retirarlo en el proveedor';
   if (s.baja_taller && s.orfebre === 'PEDIDO DE FUNDICIÓN') return '🔥 Pedido de fundición';
+  if (s.baja_taller && s.orfebre === 'DISEÑO A CONFIRMAR') return '🎨 Diseño a confirmar con el cliente';
   if (s.baja_taller) return '🛠 En taller (' + (s.orfebre || '') + ')';
   return '🆕 Recién ingresado';
 }
@@ -6014,7 +6049,7 @@ async function buscarSobreDetalle() {
 
   const { data: s, error } = await sb
     .from('sobres')
-    .select('id, numero, descripcion, precio_total, fecha_entrada, para_el_dia, baja_taller, orfebre, listo, controlado_por, fecha_salida, foto_referencia, cliente_id, diseno_unico, foto_catalogo_ok, salida_taller_at, canal, tipo_cliente, seguimiento, empresa_envio, envio_datos, correo_ext_order_id, correo_estado, correo_ambiente, correo_error, clientes(nombre, telefono)')
+    .select('id, numero, descripcion, precio_total, fecha_entrada, para_el_dia, fundicion, baja_taller, orfebre, listo, controlado_por, fecha_salida, foto_referencia, cliente_id, diseno_unico, foto_catalogo_ok, salida_taller_at, canal, tipo_cliente, seguimiento, empresa_envio, envio_datos, correo_ext_order_id, correo_estado, correo_ambiente, correo_error, clientes(nombre, telefono)')
     .eq('numero', normalizarSobre(numero))
     .maybeSingle();
 
@@ -6149,7 +6184,7 @@ async function buscarSobreDetalle() {
       ` : ''}
       <div class="nro" style="font-size:18px;">#${s.numero} — ${s.clientes ? s.clientes.nombre : '(sin cliente)'}</div>
       <div class="desc">${s.descripcion || ''}</div>
-      ${s.para_el_dia ? `<div style="margin:8px 0; padding:8px 10px; background:#fff8e1; border:1px solid #e6ddc9; border-radius:8px; font-size:14px; font-weight:700; line-height:1.6;">📅 Entrega al cliente: ${fechaCortaAR(s.para_el_dia)}<br>🔧 Entrega para el taller: ${fechaCortaAR(fechaTallerSinAjustar(s.para_el_dia))}${(!s.fecha_salida && !s.listo && fechaTallerSinAjustar(s.para_el_dia) < fechaHoyISO()) ? ' <span style="color:#b00020;">⚠️ atrasado</span>' : ''}</div>` : ''}
+      ${s.para_el_dia ? `<div style="margin:8px 0; padding:8px 10px; background:#fff8e1; border:1px solid #e6ddc9; border-radius:8px; font-size:14px; font-weight:700; line-height:1.6;">📅 Entrega al cliente: ${fechaCortaAR(s.para_el_dia)}<br>🔧 Entrega para el taller: ${fechaCortaAR(limiteTallerDe(s.para_el_dia, s.fundicion, s.fecha_entrada))}${s.fundicion ? ' 🔥 (fundición)' : ''}${(!s.fecha_salida && !s.listo && limiteTallerDe(s.para_el_dia, s.fundicion, s.fecha_entrada) < fechaHoyISO()) ? ' <span style="color:#b00020;">⚠️ atrasado</span>' : ''}</div>` : ''}
       ${s.diseno_unico ? `<div style="margin:6px 0; font-size:13px; font-weight:600; color:${s.foto_catalogo_ok ? '#2f5c3d' : '#a05a1f'};">✨ Diseño único — ${s.foto_catalogo_ok ? '✅ foto ya cargada al catálogo' : '⚠️ falta foto en el catálogo'}</div>` : ''}
       ${!s.fecha_salida ? `<button type="button" class="btn btn-oro" style="margin:8px 0;" onclick="irARetiroConSobre('${s.numero}')">💰 Dar salida (Retiro)</button>` : ''}
       <button type="button" class="btn btn-outline" style="margin:8px 0;" onclick="reimprimirComprobante('${s.id}')">🖨️ Reimprimir comprobante</button>
@@ -6172,6 +6207,7 @@ async function buscarSobreDetalle() {
           <option value="Laureano">Banco de Laureano</option>
           <option value="CANASTO DE SEÑAS">🧺 Canasto de señas (retirar en proveedor)</option>
           <option value="PEDIDO DE FUNDICIÓN">🔥 Pedido de fundición</option>
+          <option value="DISEÑO A CONFIRMAR">🎨 Diseño a confirmar (con el cliente)</option>
         </select>
         <button class="btn btn-verde" style="margin-top:10px;" onclick="confirmarTrabajoRetorno('${s.id}', '${s.numero}')">Confirmar retorno</button>
         <div id="retorno-msg"></div>
@@ -7072,10 +7108,21 @@ function fechaTallerSinAjustar(fechaClienteISO) {
   return f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0') + '-' + String(f.getDate()).padStart(2, '0');
 }
 window.fechaTallerSinAjustar = fechaTallerSinAjustar;
+// (21/12/2026) Pedido de FUNDICIÓN: el taller (Laureano) tiene que tenerlo 2 días hábiles después de tomado el pedido.
+function limiteTallerDe(fechaClienteISO, fundicion, fechaEntradaISO) {
+  if (fundicion && fechaEntradaISO) return sumarDiasHabiles(fechaEntradaISO, 2);
+  return fechaTallerSinAjustar(fechaClienteISO);
+}
+function fechaTallerDe(fechaClienteISO, fundicion, fechaEntradaISO) {
+  const l = limiteTallerDe(fechaClienteISO, fundicion, fechaEntradaISO);
+  return l && l < fechaHoyISO() ? fechaHoyISO() : l;
+}
 
 function mostrarFechaTaller() {
   const box = document.getElementById('ne-fecha-taller');
   const v = document.getElementById('ne-para-el-dia').value;
+  const fu = document.getElementById('ne-fundicion');
+  if (box && fu && fu.checked) { box.innerHTML = '🔥 Fundición: el taller lo tiene que tener listo el <b>' + fechaCortaAR(sumarDiasHabiles(fechaHoyISO(), 2)) + '</b> (2 días hábiles después de tomado el pedido, automático)'; return; }
   if (box) box.innerHTML = v ? '🔧 El taller lo tiene que tener listo el <b>' + fechaCortaAR(fechaTaller(v)) + '</b> (2 días hábiles antes, automático)' : '';
 }
 window.mostrarFechaTaller = mostrarFechaTaller;
