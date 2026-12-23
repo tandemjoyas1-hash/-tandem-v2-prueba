@@ -905,6 +905,11 @@ function pantallaNuevaEntrada() {
         🔥 Es pedido de FUNDICIÓN (tarda más: la fecha de entrega se alarga y el sobre queda en "Pedido de fundición")
       </label>
 
+      <label style="display:flex; align-items:center; gap:8px; margin-top:10px;">
+        <input type="checkbox" id="ne-sin-avisos" style="width:auto; margin:0;">
+        🔕 NO enviarle avisos por WhatsApp a este cliente (queda guardado en su ficha)
+      </label>
+
       <label>📅 Fecha de entrega AL CLIENTE (se puede cambiar)</label>
       <input type="date" id="ne-para-el-dia" onchange="_fechaEntregaManual = true; mostrarFechaTaller()">
       <div id="ne-fecha-mayor-aviso" style="display:none; font-size:13px; font-weight:700; color:#b00020; margin-top:4px;">📅 Cliente mayorista / taller: elegí la fecha en el calendario (no se completa sola).</div>
@@ -2447,6 +2452,8 @@ function elegirClienteEnEntrada(nombre, tipoCliente, telefono, clienteId) {
   actualizarCampoParaCliente();
   if (telefono) document.getElementById('ne-telefono').value = telefono;
   document.getElementById('ne-cliente-sugerencias').innerHTML = '';
+  { const sa = document.getElementById('ne-sin-avisos'); if (sa) { sa.checked = false;
+    if (clienteId) sb.from('clientes').select('sin_avisos_whatsapp').eq('id', clienteId).maybeSingle().then(r => { if (r && r.data && r.data.sin_avisos_whatsapp) sa.checked = true; }); } }
   if (document.getElementById('ne-canal') && document.getElementById('ne-canal').value === 'REDES_ENVIO') ofrecerDireccionPrevia();
 }
 window.elegirClienteEnEntrada = elegirClienteEnEntrada;
@@ -2861,6 +2868,11 @@ async function guardarNuevaEntrada() {
     msgBox.innerHTML = `<div class="msg msg-error">Error creando cliente: ${errCliente.message}</div>`;
     return;
   }
+  // (23/12/2026) Tilde "no enviar avisos": se guarda en la ficha ANTES de crear el sobre, así tampoco sale el aviso de entrada
+  try {
+    const sa = document.getElementById('ne-sin-avisos');
+    if (sa && sa.checked && clienteId) await sb.from('clientes').update({ sin_avisos_whatsapp: true }).eq('id', clienteId);
+  } catch (e) {}
   // Base para el CRM: si cargaron el email, queda guardado también en la ficha del cliente
   try {
     const em = ((document.getElementById('ne-env-email') || {}).value || '').trim().toLowerCase();
@@ -3053,6 +3065,7 @@ async function guardarNuevaEntrada() {
   limpiarItemsEntrada();
   document.getElementById('ne-destino').value = '';
   { const fu = document.getElementById('ne-fundicion'); if (fu) fu.checked = false; }
+  { const sa = document.getElementById('ne-sin-avisos'); if (sa) sa.checked = false; }
   _fechaEntregaManual = false;
   document.getElementById('ne-para-el-dia').value = sumarDiasHabiles(fechaHoyISO(), 5);
   aplicarFechaSegunTipoCliente();
