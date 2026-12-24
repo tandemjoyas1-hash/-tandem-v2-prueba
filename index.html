@@ -3697,12 +3697,20 @@ window.reimprimirComprobante = reimprimirComprobante;
 async function pantallaEditarSobre(sobreId) {
   render(`<div class="card"><p>Cargando...</p></div>`);
   const { data: s, error } = await sb.from('sobres')
-    .select('numero, precio_total, cliente_id, para_el_dia, descripcion, envio_nombre, envio_provincia, envio_localidad, envio_direccion, envio_cp, envio_telefono, envio_email, para_cliente_de, canal, clientes(nombre, tipo_cliente, email)')
+    .select('numero, precio_total, cliente_id, para_el_dia, descripcion, empresa_envio, envio_nombre, envio_provincia, envio_localidad, envio_direccion, envio_cp, envio_telefono, envio_email, para_cliente_de, canal, clientes(nombre, tipo_cliente, email)')
     .eq('id', sobreId).single();
   if (error || !s) { render(`<div class="card"><p class="msg msg-error">No se pudo cargar el sobre.</p></div>`); return; }
   // (21/10/2026) seña ya cobrada de este sobre (para poder agregar una seña que faltó cargar)
   const { data: movsSena } = await sb.from('movimientos_caja').select('monto, medio_pago').eq('sobre_id', sobreId).eq('ingresa_egresa', 'INGRESA');
   const esCC = (movsSena || []).some(m => m.medio_pago === 'CUENTA CORRIENTE');
+  // (24/12/2026) El precio del envío vive como un renglón "Envío" en items_sobre
+  let itemEnvio = null;
+  try {
+    const { data: its } = await sb.from('items_sobre').select('id, descripcion, precio').eq('sobre_id', sobreId);
+    itemEnvio = (its || []).find(it => /^env[ií]o$/i.test(String(it.descripcion || '').trim())) || null;
+  } catch (e) {}
+  window._esEnvioOriginal = itemEnvio ? Number(itemEnvio.precio) || 0 : 0;
+  window._esEnvioPrevio = undefined;
   const cobrado = (movsSena || []).filter(m => m.medio_pago !== 'CUENTA CORRIENTE').reduce((a, m) => a + Number(m.monto || 0), 0);
 
   render(`
@@ -3741,6 +3749,12 @@ async function pantallaEditarSobre(sobreId) {
       <div class="lista-sobre" id="es-envio-box" style="margin-top:14px; display:${s.canal === 'REDES_ENVIO' ? 'block' : 'none'};">
         <div style="font-weight:700;">📦 Datos de envío</div>
         <div id="es-dir-previa"></div>
+        <label>Empresa de envío</label>
+        <select id="es-empresa">
+          ${[['CORREO','Correo Argentino'],['ANDREANI','Andreani'],['TRANSPORTE','Transporte'],['ENCOMIENDA','Encomienda'],['COLECTIVO','Colectivo'],['OTRO','Otro']].map(([v,n]) => `<option value="${v}" ${(((s.empresa_envio === 'Correo Argentino' ? 'CORREO' : s.empresa_envio) || 'CORREO') === v) ? 'selected' : ''}>${n}</option>`).join('')}
+        </select>
+        <label>💲 Precio del envío (si lo cambiás, el total se ajusta solo)</label>
+        <input type="number" id="es-costo-envio" value="${itemEnvio ? Number(itemEnvio.precio) : ''}" placeholder="0" inputmode="decimal" oninput="esAjustarTotalPorEnvio()">
         <label>Nombre completo</label><input type="text" id="es-env-nombre" value="${esc(s.envio_nombre || '')}">
         <label>Provincia</label><input type="text" id="es-env-provincia" value="${esc(s.envio_provincia || '')}">
         <label>Localidad</label><input type="text" id="es-env-localidad" value="${esc(s.envio_localidad || '')}">
@@ -3839,6 +3853,17 @@ function elegirClienteEditarSobre(id, nombre) {
 }
 window.elegirClienteEditarSobre = elegirClienteEditarSobre;
 
+function esAjustarTotalPorEnvio() {
+  const t = document.getElementById('es-total'), c = document.getElementById('es-costo-envio');
+  if (!t || !c) return;
+  const nuevo = parseFloat(c.value) || 0;
+  const previo = window._esEnvioPrevio !== undefined ? window._esEnvioPrevio : (window._esEnvioOriginal || 0);
+  const total = parseFloat(t.value) || 0;
+  t.value = Math.max(0, total + (nuevo - previo));
+  window._esEnvioPrevio = nuevo;
+}
+window.esAjustarTotalPorEnvio = esAjustarTotalPorEnvio;
+
 async function guardarEdicionSobre(sobreId, numero) {
   const msgBox = document.getElementById('es-msg');
   const clienteIdElegido = document.getElementById('es-cliente-id').value || null;
@@ -3870,6 +3895,9 @@ async function guardarEdicionSobre(sobreId, numero) {
   const cambios = { canal: canalNuevo, precio_total: total, para_el_dia: paraElDia, para_cliente_de: ev('es-para-cliente-de'),
     envio_nombre: ev('es-env-nombre'), envio_provincia: ev('es-env-provincia'), envio_localidad: ev('es-env-localidad'),
     envio_direccion: ev('es-env-direccion'), envio_cp: ev('es-env-cp'), envio_telefono: ev('es-env-telefono'), envio_email: ev('es-env-email') };
+  // (24/12/2026) Empresa de envío (Correo Argentino / Andreani / otras) y precio del envío
+  const empresaEl = document.getElementById('es-empresa');
+  if (empresaEl && canalNuevo === 'REDES_ENVIO') cambios.empresa_envio = empresaEl.value;
   if (clienteId) cambios.cliente_id = clienteId;
   const { data: antes } = await sb.from('sobres').select('descripcion, cliente_id, canal').eq('id', sobreId).single();
   const canalCambio = !!antes && antes.canal !== canalNuevo;
@@ -3888,6 +3916,24 @@ async function guardarEdicionSobre(sobreId, numero) {
 
   const { error } = await sb.from('sobres').update(cambios).eq('id', sobreId);
   if (error) { msgBox.innerHTML = `<div class="msg msg-error">No se pudo guardar: ${error.message}</div>`; return; }
+
+  // Precio del envío: se actualiza (o se crea) el renglón "Envío" de los ítems del sobre
+  let envioCambio = '';
+  try {
+    const ce = document.getElementById('es-costo-envio');
+    if (ce && canalNuevo === 'REDES_ENVIO') {
+      const nuevoEnv = parseFloat(ce.value) || 0;
+      const viejoEnv = window._esEnvioOriginal || 0;
+      if (nuevoEnv !== viejoEnv) {
+        const { data: its } = await sb.from('items_sobre').select('id, descripcion').eq('sobre_id', sobreId);
+        const ie = (its || []).find(it => /^env[ií]o$/i.test(String(it.descripcion || '').trim()));
+        if (ie) await sb.from('items_sobre').update({ precio: nuevoEnv }).eq('id', ie.id);
+        else if (nuevoEnv > 0) await sb.from('items_sobre').insert({ sobre_id: sobreId, descripcion: 'Envío', precio: nuevoEnv });
+        envioCambio = ' — envío: $' + viejoEnv + ' → $' + nuevoEnv;
+      }
+    }
+  } catch (e) {}
+  window._esEnvioPrevio = undefined;
 
   // Base para el CRM: el email del envío también queda en la ficha del cliente
   try {
@@ -3923,7 +3969,7 @@ async function guardarEdicionSobre(sobreId, numero) {
 
   await sb.from('historial_sobres').insert({
     sobre_id: sobreId, evento: 'EDICION',
-    detalle: 'Editado por ' + (usuarioActual ? usuarioActual.nombre : '') + (descCambio ? ' — descripción cambiada' : '') + (canalCambio ? ' — canal: ' + (antes.canal || '-') + ' → ' + canalNuevo : '') + (senaExtra > 0 ? ' — seña agregada: $' + senaExtra + ' (' + senaMedio + ')' : '') + (clienteId ? ' — cliente actualizado' : '') + (total != null ? ' — total: $' + total : '') + (paraElDia ? ' — entrega: ' + paraElDia : '')
+    detalle: 'Editado por ' + (usuarioActual ? usuarioActual.nombre : '') + (descCambio ? ' — descripción cambiada' : '') + (canalCambio ? ' — canal: ' + (antes.canal || '-') + ' → ' + canalNuevo : '') + envioCambio + (cambios.empresa_envio ? ' — empresa: ' + cambios.empresa_envio : '') + (senaExtra > 0 ? ' — seña agregada: $' + senaExtra + ' (' + senaMedio + ')' : '') + (clienteId ? ' — cliente actualizado' : '') + (total != null ? ' — total: $' + total : '') + (paraElDia ? ' — entrega: ' + paraElDia : '')
   });
 
   volverADetalleSobre(numero);
@@ -6264,7 +6310,7 @@ async function buscarSobreDetalle() {
         <div style="font-weight:700; margin-bottom:6px;">📦 Datos del envío</div>
         <label>Empresa de envío</label>
         <select id="bs-empresa" onchange="cambiarEmpresaEnvio()">
-          ${[['CORREO','Correo Argentino'],['TRANSPORTE','Transporte'],['ENCOMIENDA','Encomienda'],['COLECTIVO','Colectivo'],['OTRO','Otro']].map(([v,n]) => `<option value="${v}" ${((s.empresa_envio || 'CORREO') === v) ? 'selected' : ''}>${n}</option>`).join('')}
+          ${[['CORREO','Correo Argentino'],['ANDREANI','Andreani'],['TRANSPORTE','Transporte'],['ENCOMIENDA','Encomienda'],['COLECTIVO','Colectivo'],['OTRO','Otro']].map(([v,n]) => `<option value="${v}" ${((s.empresa_envio || 'CORREO') === v) ? 'selected' : ''}>${n}</option>`).join('')}
         </select>
         <div id="bs-box-correo" style="display:${(s.empresa_envio || 'CORREO') === 'CORREO' ? 'block' : 'none'};">
           <label>N° de seguimiento</label>
