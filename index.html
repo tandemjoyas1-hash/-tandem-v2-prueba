@@ -136,6 +136,7 @@
   .cat-filtro-mat .fm-chip { width:auto; margin:0; padding:6px 12px; font-size:13px; border-radius:16px; border:2px solid #d8d0bf; background:#fff; color:#555; cursor:pointer; font-weight:600; }
   .cat-filtro-mat .fm-chip.activo { border-color:#2f6d1f; background:#2f6d1f; color:#fff; }
   .prod-tile .prod-foto img { width: 100%; height: 100%; object-fit: cover; }
+  .prod-tile .prod-ia { position: absolute; left: 4px; bottom: 4px; background: rgba(20,24,31,.85); color: #fff; font-size: 11px; font-weight: 800; padding: 2px 6px; border-radius: 6px; }
   .prod-tile .prod-chk { position: absolute; top: 6px; left: 6px; width: 20px !important; height: 20px; accent-color: #2f6d1f; }
   .prod-tile .prod-edit { position: absolute; top: 5px; right: 5px; background: rgba(255,255,255,0.9); border: none; border-radius: 6px; padding: 3px 6px; font-size: 13px; cursor: pointer; }
   .prod-tile .prod-info { padding: 7px 8px 8px; border-bottom: 4px solid #f2c94c; flex: 1; display: flex; flex-direction: column; }
@@ -1354,6 +1355,7 @@ async function pantallaDetalleProducto(cod) {
     <div class="card">
       <button type="button" class="btn btn-outline" style="margin:0 0 12px 0;" onclick="pantallaCatalogo()">← Volver a los resultados</button>
       ${p.foto ? `<img src="${p.foto}" style="width:100%; max-height:320px; object-fit:contain; background:#fff; border-radius:12px;">` : ''}
+      ${p.foto && p.foto_ia ? '<div style="background:#fff3cd; color:#7a5c00; font-weight:800; text-align:center; padding:8px; border-radius:8px; margin-top:6px;">🤖 Foto generada con IA — la pieza real puede verse distinta</div>' : ''}
       <h1 style="margin-top:14px;">${p.descripcion}</h1>
       <div class="sub">${p.cat} · cód. ${p.cod}${p.medidas ? ' · ' + p.medidas : ''}</div>
       ${etiquetaMaterialHTML(p.material)}
@@ -1449,6 +1451,10 @@ async function pantallaEditarProducto(cod) {
       </div>
       <div style="font-size:11px; color:#8a8378; margin-top:2px;">📋 También podés copiar una foto (por ejemplo de WhatsApp) y pegarla acá con Ctrl+V</div>
       <div id="ep-foto-ok"></div>
+      <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+        <input type="checkbox" id="ep-foto-ia" style="width:auto; margin:0;" ${p.foto_ia ? 'checked' : ''}>
+        🤖 La foto está generada con IA (no es la pieza real)
+      </label>
 
       <button class="btn btn-verde" onclick='guardarEdicionProducto(${JSON.stringify(cod)})'>Guardar cambios</button>
       <div id="ep-msg"></div>
@@ -1496,7 +1502,8 @@ async function guardarEdicionProducto(cod) {
     labor: parseFloat(document.getElementById('ep-labor').value) || 0,
     precio_fijo: document.getElementById('ep-precio-fijo').value ? parseFloat(document.getElementById('ep-precio-fijo').value) : null,
     precio_mayor: document.getElementById('ep-precio-mayor').value ? parseFloat(document.getElementById('ep-precio-mayor').value) : null,
-    precio_menor: document.getElementById('ep-precio-menor').value ? parseFloat(document.getElementById('ep-precio-menor').value) : null
+    precio_menor: document.getElementById('ep-precio-menor').value ? parseFloat(document.getElementById('ep-precio-menor').value) : null,
+    foto_ia: !!(document.getElementById('ep-foto-ia') && document.getElementById('ep-foto-ia').checked)
   };
 
   const archivoFoto = document.getElementById('ep-foto').files[0];
@@ -1574,6 +1581,10 @@ function pantallaAgregarProducto(catInicial, materialInicial) {
       </div>
       <div style="font-size:11px; color:#8a8378; margin-top:2px;">📋 También podés copiar una foto (por ejemplo de WhatsApp) y pegarla acá con Ctrl+V</div>
       <div id="ap-foto-ok"></div>
+      <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+        <input type="checkbox" id="ap-foto-ia" style="width:auto; margin:0;">
+        🤖 La foto está generada con IA (no es la pieza real)
+      </label>
 
       <button class="btn btn-verde" id="ap-btn-guardar" onclick="guardarProductoNuevo()">Guardar producto</button>
       <div id="ap-msg"></div>
@@ -1687,7 +1698,8 @@ async function guardarProductoNuevo() {
     labor: parseFloat(document.getElementById('ap-labor').value) || 0,
     precio_fijo: document.getElementById('ap-precio-fijo').value ? parseFloat(document.getElementById('ap-precio-fijo').value) : null,
     precio_mayor: document.getElementById('ap-precio-mayor').value ? parseFloat(document.getElementById('ap-precio-mayor').value) : null,
-    precio_menor: document.getElementById('ap-precio-menor').value ? parseFloat(document.getElementById('ap-precio-menor').value) : null
+    precio_menor: document.getElementById('ap-precio-menor').value ? parseFloat(document.getElementById('ap-precio-menor').value) : null,
+    foto_ia: !!(document.getElementById('ap-foto-ia') && document.getElementById('ap-foto-ia').checked)
   };
 
   const archivoFoto = document.getElementById('ap-foto').files[0];
@@ -1934,7 +1946,7 @@ function patronBusquedaCatalogo(palabra) {
 function construirConsultaCatalogo(termino, categoria) {
   let consulta = sb.schema('public')
     .from('products')
-    .select('cod, cat, descripcion, medidas, peso, labor, material, foto, precio_fijo, precio_mayor, precio_menor');
+    .select('cod, cat, descripcion, medidas, peso, labor, material, foto, foto_ia, precio_fijo, precio_mayor, precio_menor');
   if (categoria) consulta = consulta.eq('cat', categoria);
   if (_materialFiltroCatalogo) consulta = consulta.eq('material', _materialFiltroCatalogo);
   // Cada palabra se busca por separado (en cualquier orden) y sin importar las tildes.
@@ -2010,6 +2022,7 @@ function tileProductoCatalogo(p) {
           ${etiquetaMaterialHTML(p.material)}
           <div class="prod-foto" onclick='pantallaDetalleProducto(${codJ})'>
             ${p.foto ? `<img src="${p.foto}" loading="lazy" alt="">` : (ICONO_CATEGORIA[p.cat] || '💍')}
+            ${p.foto && p.foto_ia ? '<span class="prod-ia" title="Foto generada con IA">🤖 IA</span>' : ''}
             ${p.foto ? `<input type="checkbox" class="prod-chk cat-chk-compartir" title="Elegir para enviar" data-cod="${p.cod}" data-desc="${(p.descripcion || '').replace(/"/g, '&quot;')}" onclick="event.stopPropagation()" onchange="actualizarBarraCompartir()">` : ''}
             <button type="button" class="prod-edit" title="Editar" onclick='event.stopPropagation(); pantallaEditarProducto(${codJ})'>✏️</button>
           </div>
