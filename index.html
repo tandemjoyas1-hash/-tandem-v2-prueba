@@ -638,7 +638,7 @@ function buscarFotoSobre() {
   _timeoutVerFoto = setTimeout(async () => {
     const { data: s, error } = await sb
       .from('sobres')
-      .select('id, numero, descripcion, foto_referencia, para_el_dia, fecha_entrada, fundicion, listo, fecha_salida, diseno_unico, foto_catalogo_ok, baja_taller, salida_taller_at')
+      .select('id, numero, descripcion, foto_referencia, fotos_ia, para_el_dia, fecha_entrada, fundicion, listo, fecha_salida, diseno_unico, foto_catalogo_ok, baja_taller, salida_taller_at')
       .eq('numero', normalizarSobre(numero))
       .maybeSingle();
 
@@ -708,6 +708,7 @@ function buscarFotoSobre() {
 
     box.innerHTML = `
       <div class="nro" style="font-size:20px; text-align:center;">#${s.numero}</div>
+      ${s.fotos_ia ? '<div style="background:#fff3cd; color:#7a5c00; font-weight:800; text-align:center; padding:8px; border-radius:8px; margin-top:8px;">🤖 Foto hecha con IA — es una idea, la pieza real puede verse distinta</div>' : ''}
       ${todasLasFotos.map(f => `
         ${f.etiqueta ? `<div style="text-align:center; margin-top:10px; font-size:15px; font-weight:700; color:#7a5c00;">🏷️ ${f.etiqueta}</div>` : ''}
         <div style="position:relative; margin-top:${f.etiqueta ? '4' : '10'}px;">
@@ -840,6 +841,10 @@ function pantallaNuevaEntrada() {
       <button type="button" class="btn btn-outline" onclick="document.getElementById('ne-foto-ref').click()">📎 Adjuntar foto que mandó el cliente</button>
       <small>Se puede tocar varias veces para ir sumando fotos. En la compu también podés copiar la foto de WhatsApp y pegarla acá con Ctrl+V.</small>
       <div id="ne-foto-ref-preview"></div>
+      <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+        <input type="checkbox" id="ne-fotos-ia" style="width:auto; margin:0;">
+        🤖 Las fotos están hechas con IA (no es la pieza real, es una idea) — avisa al taller
+      </label>
 
       <label>N° de sobre</label>
       <input type="text" id="ne-sobre" placeholder="Ej: 4801">
@@ -2900,6 +2905,7 @@ async function guardarNuevaEntrada() {
       // La foto de referencia ya no se guarda como texto base64 en la fila (pesaba ~470 kB y se
       // descargaba en cada lista). Se sube a Storage más abajo y acá se guarda solo la dirección.
       foto_referencia: null,
+      fotos_ia: !!(document.getElementById('ne-fotos-ia') && document.getElementById('ne-fotos-ia').checked),
       para_el_dia: paraElDia,
       canal: canal,
       para_cliente_de: (tipoCliente === 'MAYORISTA' ? (document.getElementById('ne-para-cliente-de').value || '').trim() : '') || null,
@@ -3066,6 +3072,7 @@ async function guardarNuevaEntrada() {
   document.getElementById('ne-destino').value = '';
   { const fu = document.getElementById('ne-fundicion'); if (fu) fu.checked = false; }
   { const sa = document.getElementById('ne-sin-avisos'); if (sa) sa.checked = false; }
+  { const fi = document.getElementById('ne-fotos-ia'); if (fi) fi.checked = false; }
   _fechaEntregaManual = false;
   document.getElementById('ne-para-el-dia').value = sumarDiasHabiles(fechaHoyISO(), 5);
   aplicarFechaSegunTipoCliente();
@@ -4828,6 +4835,7 @@ function mostrarControlAlRetirar(sobre, args) {
       <div style="margin:8px 0;">Revisá el trabajo contra la descripción${sobre.foto_referencia ? ' y la foto' : ''}:</div>
       <div style="font-size:16px; font-weight:700;">${esc(sobre.descripcion || '(sin descripción)')}</div>
       ${sobre.foto_referencia ? `<img src="${esc(sobre.foto_referencia)}" style="max-width:100%; max-height:220px; border-radius:8px; margin-top:8px;" onclick='abrirFotoGrande(this.src)'>` : ''}
+      ${sobre.fotos_ia ? '<div style="background:#fff3cd; color:#7a5c00; font-weight:800; text-align:center; padding:8px; border-radius:8px; margin-top:6px;">🤖 Foto hecha con IA — es una idea, no la pieza real</div>' : ''}
       ${selectorControl('ctl-' + sobreId)}
       <div id="ctl-aviso-${sobreId}"></div>
       <button type="button" class="btn btn-verde" onclick='controladoYEntregar(${a})'>✅ Controlado y entregar</button>
@@ -4998,7 +5006,7 @@ async function confirmarRetiro(sobreId, numero, saldo, tipoCliente, nombreClient
 
   // (10/12/2026) Sin "Listo" no sale: primero hay que controlarlo.
   if (!_controlRetiro[sobreId]) {
-    const { data: ctl, error: errCtl } = await sb.from('sobres').select('listo, descripcion, foto_referencia, baja_taller, salida_taller_at').eq('id', sobreId).single();
+    const { data: ctl, error: errCtl } = await sb.from('sobres').select('listo, descripcion, foto_referencia, fotos_ia, baja_taller, salida_taller_at').eq('id', sobreId).single();
     if (errCtl) { msgBox.innerHTML = `<div class="msg msg-error">${errCtl.message}</div>`; return; }
     if (!ctl.listo) { mostrarControlAlRetirar(ctl, [sobreId, numero, saldo, tipoCliente, nombreCliente, telefonoCliente]); return; }
   }
@@ -6062,7 +6070,7 @@ async function buscarSobreDetalle() {
 
   const { data: s, error } = await sb
     .from('sobres')
-    .select('id, numero, descripcion, precio_total, fecha_entrada, para_el_dia, fundicion, baja_taller, orfebre, listo, controlado_por, fecha_salida, foto_referencia, cliente_id, diseno_unico, foto_catalogo_ok, salida_taller_at, canal, tipo_cliente, seguimiento, empresa_envio, envio_datos, correo_ext_order_id, correo_estado, correo_ambiente, correo_error, clientes(nombre, telefono)')
+    .select('id, numero, descripcion, precio_total, fecha_entrada, para_el_dia, fundicion, baja_taller, orfebre, listo, controlado_por, fecha_salida, foto_referencia, fotos_ia, cliente_id, diseno_unico, foto_catalogo_ok, salida_taller_at, canal, tipo_cliente, seguimiento, empresa_envio, envio_datos, correo_ext_order_id, correo_estado, correo_ambiente, correo_error, clientes(nombre, telefono)')
     .eq('numero', normalizarSobre(numero))
     .maybeSingle();
 
@@ -6193,6 +6201,7 @@ async function buscarSobreDetalle() {
         <div style="text-align:center; margin-bottom:14px;">
           <img src="${s.foto_referencia}" style="max-width:100%; max-height:320px; border-radius:10px; border:1px solid #e6ddc9;">
           <div style="font-size:12px; color:#8a8378; margin-top:4px;">📎 Foto que mandó el cliente</div>
+          ${s.fotos_ia ? '<div style="background:#fff3cd; color:#7a5c00; font-weight:800; text-align:center; padding:8px; border-radius:8px; margin-top:8px;">🤖 Foto hecha con IA — es una idea, la pieza real puede verse distinta</div>' : ''}
         </div>
       ` : ''}
       <div class="nro" style="font-size:18px;">#${s.numero} — ${s.clientes ? s.clientes.nombre : '(sin cliente)'}</div>
