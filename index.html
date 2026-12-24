@@ -7285,7 +7285,7 @@ function renderFilasMovimientosCD(movimientos, cierres) {
   }
   const filasMovimientosArr = movimientos.map(m => `
     <div class="lista-sobre" style="cursor:pointer;" onclick='pantallaEditarMovimiento(${JSON.stringify(m.id)})'>
-      <div class="nro">${m.ingresa_egresa === 'INGRESA' ? '⬆️' : '⬇️'} $${Number(m.monto).toLocaleString('es-AR')} — ${m.medio_pago || ''}${Number(m.codigo) === 551 ? ' 🏧 (retiro)' : ''}${m.sobres && m.sobres.tiene_foto ? ' <span title="Tiene foto de referencia">📷</span>' : ''} <span style="float:right; font-size:12px; color:#8a8378;">✏️</span><span title="Imprimir" style="float:right; font-size:15px; margin-right:12px; cursor:pointer;" onclick='event.stopPropagation(); abrirImprimirMovimiento(${JSON.stringify(m.id)})'>🖨️</span></div>
+      <div class="nro">${m.ingresa_egresa === 'INGRESA' ? '⬆️' : '⬇️'} $${Number(m.monto).toLocaleString('es-AR')} — ${m.medio_pago || ''}${Number(m.codigo) === 551 ? ' 🏧 (retiro' + (m.nro_retiro ? ' — sobre N° ' + m.nro_retiro : '') + ')' : ''}${m.sobres && m.sobres.tiene_foto ? ' <span title="Tiene foto de referencia">📷</span>' : ''} <span style="float:right; font-size:12px; color:#8a8378;">✏️</span><span title="Imprimir" style="float:right; font-size:15px; margin-right:12px; cursor:pointer;" onclick='event.stopPropagation(); abrirImprimirMovimiento(${JSON.stringify(m.id)})'>🖨️</span></div>
       ${m.ingresa_egresa === 'INGRESA' && !m.codigo ? `<div style="color:#c0392b; font-weight:700; font-size:12px; margin-top:2px;">⚠️ Falta tipo de producto — tocá para elegirlo</div>` : ''}
       <div class="cli">${new Date(m.created_at).toLocaleTimeString('es-AR', {hour:'2-digit', minute:'2-digit'})} · ${m.vendedora || ''}${m.clientes ? ' · 👤 ' + m.clientes.nombre : ''}${m.tipo_cliente ? ' (' + etiquetaTipoCliente(m.tipo_cliente) + ')' : ''}</div>
       ${m.sobres && m.sobres.para_cliente_de ? '<div style="font-size:14px; font-weight:700; color:#2e6e1e;">➜ Para: ' + esc(m.sobres.para_cliente_de) + '</div>' : ''}
@@ -7299,7 +7299,7 @@ function renderFilasMovimientosCD(movimientos, cierres) {
       <td>${m.vendedora || ''}</td>
       <td>${m.clientes ? m.clientes.nombre : ''}${m.sobres && m.sobres.para_cliente_de ? '<br><b style="color:#2e6e1e;">➜ Para: ' + esc(m.sobres.para_cliente_de) + '</b>' : ''}</td>
       <td>${etiquetaTipoCliente(m.tipo_cliente)}</td>
-      <td>${m.descripcion || ''}${descSobreExtra(m) ? '<br><span style="color:#6b6255; font-size:12px;">' + descSobreExtra(m) + '</span>' : ''}${Number(m.codigo) === 551 ? ' 🏧' : ''}${m.sobres && m.sobres.tiene_foto ? ' <span title="Tiene foto de referencia">📷</span>' : ''}${m.ingresa_egresa === 'INGRESA' && !m.codigo ? '<br><span style="color:#c0392b; font-weight:700; font-size:12px;">⚠️ Falta tipo de producto</span>' : ''}</td>
+      <td>${m.descripcion || ''}${descSobreExtra(m) ? '<br><span style="color:#6b6255; font-size:12px;">' + descSobreExtra(m) + '</span>' : ''}${Number(m.codigo) === 551 ? ' 🏧' + (m.nro_retiro ? ' sobre N° ' + m.nro_retiro : '') : ''}${m.sobres && m.sobres.tiene_foto ? ' <span title="Tiene foto de referencia">📷</span>' : ''}${m.ingresa_egresa === 'INGRESA' && !m.codigo ? '<br><span style="color:#c0392b; font-weight:700; font-size:12px;">⚠️ Falta tipo de producto</span>' : ''}</td>
       <td>${m.medio_pago || ''} <span title="Imprimir" style="cursor:pointer;" onclick='event.stopPropagation(); abrirImprimirMovimiento(${JSON.stringify(m.id)})'>🖨️</span></td>
       <td class="col-monto ${m.ingresa_egresa === 'INGRESA' ? 'ingresa' : 'egresa'}">
         ${m.ingresa_egresa === 'INGRESA' ? '+' : '−'} $${Number(m.monto).toLocaleString('es-AR')}
@@ -7791,7 +7791,7 @@ async function cargarCajaDelDia() {
 
   const { data: movimientos, error } = await sb
     .from('movimientos_caja')
-    .select('id, vendedora, descripcion, ingresa_egresa, medio_pago, monto, cantidad, codigo, tipo_cliente, created_at, clientes(nombre), sobres(numero, descripcion, tiene_foto, para_cliente_de)')
+    .select('id, vendedora, descripcion, ingresa_egresa, medio_pago, monto, cantidad, codigo, tipo_cliente, created_at, nro_retiro, clientes(nombre), sobres(numero, descripcion, tiene_foto, para_cliente_de)')
     .eq('fecha', fecha)
     .order('created_at');
 
@@ -8289,6 +8289,17 @@ function egMostrarTipoGasto() {
   const cod = parseInt(document.getElementById('eg-tipo').value);
   const box = document.getElementById('eg-tipo-gasto-box');
   if (box) box.style.display = (cod === 500 || cod === 551) ? 'none' : 'block';
+  const rb = document.getElementById('eg-retiro-box');
+  if (rb) {
+    if (cod === 551) {
+      rb.style.display = 'block';
+      rb.innerHTML = '<div class="msg">Buscando el número de sobre...</div>';
+      sb.rpc('proximo_nro_retiro').then(r => {
+        const n = r && r.data;
+        rb.innerHTML = n ? `<div style="background:#e8f5e9; border:2px solid #2e7d32; border-radius:10px; padding:12px; text-align:center; font-weight:800; font-size:20px; color:#1b5e20;">🏧 Este retiro va en el SOBRE N° ${n}</div>` : '';
+      }, () => { rb.innerHTML = ''; });
+    } else { rb.style.display = 'none'; rb.innerHTML = ''; }
+  }
 }
 window.egMostrarTipoGasto = egMostrarTipoGasto;
 
@@ -8307,6 +8318,8 @@ function pantallaEgreso() {
         <option value="550">Gasto / sale de caja</option>
         <option value="0">Otro / gasto general</option>
       </select>
+
+      <div id="eg-retiro-box" style="display:none; margin-top:10px;"></div>
 
       <div id="eg-tipo-gasto-box">
         <label>Tipo de gasto (obligatorio)</label>
@@ -8414,7 +8427,7 @@ async function guardarEgreso() {
 
   msgBox.innerHTML = `<div class="msg">Guardando...</div>`;
 
-  const { error } = await sb.from('movimientos_caja').insert({
+  const { data, error } = await sb.from('movimientos_caja').insert({
     vendedora: usuarioActual.nombre,
     codigo: codigo || null,
     tipo_gasto: tipoGasto || null,
@@ -8424,11 +8437,15 @@ async function guardarEgreso() {
     monto: monto,
     canal: 'LOCAL',
     proveedor_id: proveedorId
-  });
+  }).select('nro_retiro');
 
   if (error) { msgBox.innerHTML = `<div class="msg msg-error">${error.message}</div>`; return; }
 
-  msgBox.innerHTML = `<div class="msg msg-ok">✅ Egreso de $${monto.toLocaleString('es-AR')} registrado.</div>`;
+  const nroRet = (data && data[0] && data[0].nro_retiro) || null;
+  msgBox.innerHTML = nroRet
+    ? `<div class="msg msg-ok">✅ Retiro de $${monto.toLocaleString('es-AR')} registrado.<div style="font-size:22px; font-weight:800; margin-top:6px;">🏧 Guardalo en el SOBRE N° ${nroRet}</div><div style="font-size:13px; margin-top:4px;">Escribí ese número en el sobre.</div></div>`
+    : `<div class="msg msg-ok">✅ Egreso de $${monto.toLocaleString('es-AR')} registrado.</div>`;
+  egMostrarTipoGasto();
   document.getElementById('eg-descripcion').value = '';
   document.getElementById('eg-monto').value = '';
   document.getElementById('eg-proveedor').value = '';
