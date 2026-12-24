@@ -9997,6 +9997,7 @@ async function cargarCotizacionMetales() {
     <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
       <div style="font-weight:800; font-size:16px;">🪙 Cotización de metales <span style="font-weight:700; font-size:13px; color:#6b5400;">(oro y plata, por gramo)</span></div>
       <button type="button" class="btn btn-outline" style="width:auto; margin:0; padding:5px 11px; font-size:14px; font-weight:700;" onclick="cmEditar()">✏️ Actualizar</button>
+      <button type="button" class="btn btn-outline" style="width:auto; margin:0; padding:5px 11px; font-size:14px; font-weight:700;" onclick="cmHistorial(90)">📈 Historial</button>
     </div>
     <style>
       @media (min-width: 900px) { #cm-box .cm-fila { flex-wrap: nowrap !important; gap: 4px !important; } #cm-box .cm-fila > div { flex: 1 1 0 !important; min-width: 0; padding-left: 2px !important; padding-right: 2px !important; } #cm-box .cm-fila > div.cm-calc { flex: 1.5 1 0 !important; } }
@@ -10011,6 +10012,7 @@ async function cargarCotizacionMetales() {
     <div style="font-size:14px; font-weight:800; margin-top:4px; color:${hoy ? '#2e6b3a' : '#c62828'};">${ultima ? '📅 Cotizado el ' + cuando(ultima) + (hoy ? ' ✅' : ' — ⚠️ falta actualizar hoy') : '⚠️ Todavía no se cargó la cotización'}</div>
     </div>
     <div id="cm-edit"></div>
+    <div id="cm-hist"></div>
   </div>`;
   window._cmDatos = data || [];
 }
@@ -10031,6 +10033,54 @@ function cmEditar() {
   </div>`;
 }
 window.cmEditar = cmEditar;
+
+// (24/12/2026) Historial de la cotización: un renglón por día (último valor cargado ese día) y
+// arriba cuánto varió cada metal en el período elegido.
+const CM_ORDEN_HIST = [['ORO_18', 'Desc. 18k'], ['ORO_BAJO', 'Desc. bajo'], ['COMPRA_ORO_18', 'Compra 18k'], ['PLATA_CHAFA', 'P. chafa'], ['PLATA_INFLADA', 'P. inflada'], ['GRANALLA', 'Granalla Cristal'], ['GRANALLA_ANTIGUA', 'Granalla Antigua'], ['DOLAR', 'Dólar']];
+async function cmHistorial(dias) {
+  const box = document.getElementById('cm-hist');
+  if (!box) return;
+  if (box.dataset.abierto === String(dias) && box.innerHTML) { box.innerHTML = ''; box.dataset.abierto = ''; return; }
+  box.dataset.abierto = String(dias);
+  box.innerHTML = '<div style="margin-top:8px;"><span class="spinner"></span>Cargando historial...</div>';
+  const { data, error } = await sb.rpc('cotizacion_metales_historial_listar', { p_dias: dias });
+  if (error) { box.innerHTML = '<div class="msg msg-error">' + esc(error.message) + '</div>'; return; }
+  const filas = (data || []).slice().sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  if (!filas.length) { box.innerHTML = '<div class="vacio">Todavía no hay historial.</div>'; return; }
+  const diaDe = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+  const porDia = {}; // día -> metal -> último precio
+  filas.forEach(f => { const d = diaDe(f.created_at); (porDia[d] = porDia[d] || {})[f.metal] = Number(f.precio); });
+  const dias_ = Object.keys(porDia).sort();
+  // arrastra el último valor conocido para que cada día muestre todos los metales
+  const ult = {}; const tabla = dias_.map(d => { Object.assign(ult, porDia[d]); return { d, v: Object.assign({}, ult) }; });
+  const fmt = n => (n === null || n === undefined) ? '—' : '$ ' + Math.round(n).toLocaleString('es-AR');
+  const primero = tabla[0].v, ultimo = tabla[tabla.length - 1].v;
+  const variacion = k => {
+    const a = primero[k], b = ultimo[k];
+    if (a === undefined || b === undefined || !a) return '—';
+    const dif = b - a, pct = dif / a * 100;
+    const color = dif > 0 ? '#c62828' : (dif < 0 ? '#2e7d32' : '#555');
+    return `<span style="color:${color}; font-weight:800;">${dif > 0 ? '▲' : (dif < 0 ? '▼' : '=')} ${fmt(Math.abs(dif))} (${pct > 0 ? '+' : ''}${pct.toFixed(1)}%)</span>`;
+  };
+  const fechaC = d => { const [y, m, dd] = d.split('-'); return dd + '/' + m; };
+  box.innerHTML = `<div style="margin-top:10px; padding-top:10px; border-top:1px dashed #e6d28a;">
+    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+      <b style="font-size:15px;">📈 Historial</b>
+      <button type="button" class="btn btn-outline" style="width:auto; margin:0; padding:3px 9px; font-size:13px;" onclick="cmHistorialCambiar(30)">30 días</button>
+      <button type="button" class="btn btn-outline" style="width:auto; margin:0; padding:3px 9px; font-size:13px;" onclick="cmHistorialCambiar(90)">3 meses</button>
+      <span style="font-size:12px; color:#6b5400;">Desde ${fechaC(dias_[0])} hasta ${fechaC(dias_[dias_.length - 1])} · rojo = subió, verde = bajó</span>
+    </div>
+    <div style="overflow-x:auto; margin-top:6px;">
+    <table style="border-collapse:collapse; font-size:13px; min-width:100%;">
+      <tr style="background:#f6efd2;"><th style="text-align:left; padding:4px 6px;">Día</th>${CM_ORDEN_HIST.map(([k, n]) => `<th style="padding:4px 6px; text-align:right;">${n}</th>`).join('')}</tr>
+      <tr style="background:#fffbe8;"><td style="padding:4px 6px; font-weight:800;">Variación</td>${CM_ORDEN_HIST.map(([k]) => `<td style="padding:4px 6px; text-align:right; white-space:nowrap;">${variacion(k)}</td>`).join('')}</tr>
+      ${tabla.slice().reverse().map(r => `<tr style="border-top:1px solid #eee;"><td style="padding:4px 6px; font-weight:700;">${fechaC(r.d)}</td>${CM_ORDEN_HIST.map(([k]) => `<td style="padding:4px 6px; text-align:right;">${fmt(r.v[k])}</td>`).join('')}</tr>`).join('')}
+    </table></div>
+  </div>`;
+}
+window.cmHistorial = cmHistorial;
+function cmHistorialCambiar(dias) { const b = document.getElementById('cm-hist'); if (b) b.dataset.abierto = ''; cmHistorial(dias); }
+window.cmHistorialCambiar = cmHistorialCambiar;
 
 async function cmGuardar() {
   const quien = (usuarioActual && usuarioActual.nombre) || '';
