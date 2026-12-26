@@ -8667,6 +8667,7 @@ async function pantallaCRMClientes() {
         tel: tel, pedidos: a.pedidos, total: a.total, ultima: a.ultima, ultimaDesc: a.ultimaDesc, envio: a.envio,
         prods: prodsN, sinTipo: sinTipo, texto: a.texto,
         dias: a.ultima ? Math.floor((hoy - new Date(a.ultima)) / 86400000) : null,
+        sinAvisos: !!c.sin_avisos_whatsapp,
         contactable: !!tel && !c.sin_avisos_whatsapp && c.acepta_comunicaciones !== false
       };
     });
@@ -8758,76 +8759,96 @@ window.crmFiltrar = crmFiltrar; window.crmSoloWspCambio = crmSoloWspCambio; wind
 window.crmProducto = crmProducto; window.crmBuscarCompra = crmBuscarCompra;
 
 // ============================================================
-// CRM paso 2 (07/12/2026): preparar una campaña de WhatsApp (fin de año).
-// Separa "por menor" de "por mayor y taller", deja el registro en tandem.campanas y
-// tandem.campana_envios. "Probar con 5" y "Preparar a todos" SOLO dejan los envíos en cola
-// (estado 'pendiente'); el envío real se activa cuando la plantilla esté aprobada por Meta.
+// CRM paso 2 (26/12/2026): panel de la promo 3x2 en anillos de acero (WhatsApp). SOLO LECTURA.
+// Muestra cómo va la campaña (cola, enviados, respondieron, pidieron info, baja) y la lista
+// de clientes para que las chicas contesten a quienes tocaron "Quiero info".
+// NO manda ni aprueba nada: los envíos los hace la base de datos (primero solo los de prueba;
+// el resto solo después de que Mauricio lo confirme).
 // ============================================================
-let _crmCamp = { aud: 'menor', personalizados: true, fecha: '', abierta: false };
-const CRM_RX_PERSONAL = /sello|grabad|personaliz|inicial/;
+let _crmCamp = { abierta: false, datos: null, cargando: false, error: '' };
 
-function crmCampPublico() {
-  const mayo = c => c.tipo === 'MAYORISTA' || c.tipo === 'TALLER';
-  return (_crmClientes || []).filter(c => {
-    if (!c.contactable) return false;
-    if (_crmCamp.aud === 'mayor') return mayo(c);
-    if (mayo(c)) return false;
-    if (!_crmCamp.personalizados) return true;
-    return CRM_RX_PERSONAL.test(c.texto) || Object.keys(c.prods).some(n => CRM_RX_PERSONAL.test(crmNorm(n)));
-  });
+function crmCampFecha(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const dias = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const f = new Date(d.toLocaleString('en-US', { timeZone: 'America/Argentina/Cordoba' }));
+  const dos = n => String(n).padStart(2, '0');
+  return dias[f.getDay()] + ' ' + dos(f.getDate()) + '/' + dos(f.getMonth() + 1) + ' ' + dos(f.getHours()) + ':' + dos(f.getMinutes());
+}
+
+async function crmCampCargar() {
+  _crmCamp.cargando = true; _crmCamp.error = ''; crmCampPintar();
+  try {
+    const { data: camps, error } = await sb.from('campanas').select('id, nombre, estado')
+      .eq('plantilla', 'gracias_3x2_acero_clientes').order('created_at', { ascending: false }).limit(1);
+    if (error) throw error;
+    if (!camps || !camps.length) { _crmCamp.datos = { camp: null, envios: [] }; }
+    else {
+      const envios = await crmLeerTodo('campana_envios', 'id, cliente_id, telefono, es_prueba, estado, enviado_at, respondio, auto_respondido_at, error, enviar_desde',
+        { filtro: q => q.eq('campana_id', camps[0].id), orden: 'created_at' });
+      _crmCamp.datos = { camp: camps[0], envios: envios };
+    }
+  } catch (e) { _crmCamp.error = e.message || String(e); }
+  _crmCamp.cargando = false; crmCampPintar();
 }
 
 function crmCampPintar() {
   const box = document.getElementById('crm-camp');
   if (!box) return;
-  if (!_crmCamp.abierta) { box.innerHTML = `<button type="button" class="crm-chip" style="width:100%; margin:8px 0;" onclick="crmCampAbrir()">📣 Campaña de WhatsApp (fin de año)</button>`; return; }
-  const n = crmCampPublico().length;
-  const menor = _crmCamp.aud === 'menor';
+  if (!_crmCamp.abierta) { box.innerHTML = `<button type="button" class="crm-chip" style="width:100%; margin:8px 0;" onclick="crmCampAbrir()">📣 Promo 3x2 en anillos de acero (WhatsApp)</button>`; return; }
+  let cuerpo = '';
+  if (_crmCamp.cargando) cuerpo = '<div style="margin-top:8px;">Cargando...</div>';
+  else if (_crmCamp.error) cuerpo = `<div class="msg msg-error" style="margin-top:8px;">No se pudo cargar: ${esc(_crmCamp.error)}</div>`;
+  else if (_crmCamp.datos) {
+    const { camp, envios } = _crmCamp.datos;
+    if (!camp) cuerpo = '<div style="margin-top:8px;">Todavía no hay una campaña cargada.</div>';
+    else {
+      const porId = {};
+      (_crmClientes || []).forEach(c => { porId[c.id] = c; });
+      const n = f => envios.filter(f).length;
+      const pend = envios.filter(e => e.estado === 'pendiente');
+      const prox = pend.map(e => e.enviar_desde).filter(Boolean).sort()[0];
+      const info = envios.filter(e => e.auto_respondido_at);
+      const baja = envios.filter(e => porId[e.cliente_id] && porId[e.cliente_id].sinAvisos);
+      const aprobada = camp.estado === 'aprobada';
+      const estadoTxt = aprobada
+        ? '🟢 <b>Aprobada:</b> se envía a todos los que están en cola (hasta 100 por día, de 9 a 20 h).'
+        : '🟡 <b>En prueba:</b> solo se envían los mensajes marcados como prueba. El resto no sale hasta que Mauricio lo confirme.';
+      const caja = (num, txt) => `<div style="flex:1; min-width:92px; background:#f6f6f8; border-radius:6px; padding:6px 8px; text-align:center;"><div style="font-size:20px; font-weight:700;">${num}</div><div style="font-size:11px; color:#555;">${txt}</div></div>`;
+      const nombre = e => { const c = porId[e.cliente_id]; return c ? c.nombre : '(cliente sin ficha)'; };
+      const estadoE = e => e.estado === 'enviado' ? '✅ enviado' : e.estado === 'pendiente' ? '⏳ en cola' : e.estado === 'descartado' ? '🚫 descartado' : '⚠️ ' + esc(e.estado);
+      const filas = envios.map(e => {
+        const marcas = [];
+        if (e.auto_respondido_at) marcas.push('<b style="color:#017e84;">pidió info</b>');
+        else if (e.respondio) marcas.push('respondió');
+        if (porId[e.cliente_id] && porId[e.cliente_id].sinAvisos) marcas.push('<b style="color:#c0392b;">pidió BAJA</b>');
+        if (e.es_prueba) marcas.push('prueba');
+        return `<tr><td style="padding:4px 6px;">${esc(nombre(e))}<div style="font-size:11px; color:#777;">${esc(e.telefono || '')}</div></td><td style="padding:4px 6px; font-size:12px;">${estadoE(e)}${e.enviado_at ? '<div style="color:#777;">' + esc(crmCampFecha(e.enviado_at)) + '</div>' : ''}</td><td style="padding:4px 6px; font-size:12px;">${marcas.join(' · ')}</td></tr>`;
+      }).join('');
+      cuerpo = `
+        <div style="font-size:13px; margin:8px 0;">${estadoTxt}</div>
+        ${prox ? `<div style="font-size:13px; margin-bottom:8px;">Próximo envío programado: <b>${esc(crmCampFecha(prox))}</b> (${pend.length} mensajes)</div>` : ''}
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+          ${caja(pend.length, 'en cola')}${caja(n(e => e.estado === 'enviado'), 'enviados')}${caja(n(e => e.respondio || e.auto_respondido_at), 'respondieron')}${caja(info.length, 'pidieron info')}${caja(baja.length, 'pidieron BAJA')}${caja(n(e => e.estado === 'error' || e.error && e.estado !== 'descartado'), 'con error')}
+        </div>
+        ${info.length ? `<div style="font-size:13px; background:#e8f6f6; border-radius:6px; padding:8px; margin-bottom:10px;"><b>Para contestar a mano (tocaron "Quiero info"):</b><br>${info.map(e => esc(nombre(e)) + ' — ' + esc(e.telefono || '')).join('<br>')}</div>` : ''}
+        <div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px;"><tr style="text-align:left; color:#555;"><th style="padding:4px 6px;">Cliente</th><th style="padding:4px 6px;">Mensaje</th><th style="padding:4px 6px;">Respuesta</th></tr>${filas || '<tr><td colspan="3" style="padding:8px;">Sin mensajes cargados.</td></tr>'}</table></div>`;
+    }
+  }
   box.innerHTML = `
     <div class="crm-card" style="border-left-color:#d4a017;">
-      <b>📣 Campaña de fin de año</b>
-      <div style="margin-top:8px; display:flex; gap:6px;">
-        <button type="button" class="crm-chip ${menor ? 'on' : ''}" onclick="crmCampAud('menor')">Por menor</button>
-        <button type="button" class="crm-chip ${menor ? '' : 'on'}" onclick="crmCampAud('mayor')">Mayoristas y talleres</button>
-      </div>
-      ${menor ? `<label style="display:flex; gap:8px; align-items:center; font-size:13px; margin-top:8px;"><input type="checkbox" ${_crmCamp.personalizados ? 'checked' : ''} onchange="crmCampPers(this.checked)" style="width:auto;"> Solo quienes compraron anillos personalizados, sellos o grabados</label>` : ''}
-      <label style="font-size:13px; display:block; margin-top:8px;">Pedidos personalizados hasta el día</label>
-      <input type="date" value="${esc(_crmCamp.fecha)}" onchange="_crmCamp.fecha=this.value" style="width:100%;">
-      <div style="font-size:14px; margin:10px 0;"><b>${n}</b> clientes recibirían este mensaje (ya sin los que no hay que avisar)</div>
-      <div style="display:flex; gap:6px; flex-wrap:wrap;">
-        <button type="button" class="btn" onclick="crmCampPreparar(true)">Probar con 5</button>
-        <button type="button" class="btn" onclick="crmCampPreparar(false)">Preparar envío a los ${n}</button>
+      <b>📣 Promo 3x2 en anillos de acero</b>
+      <div style="font-size:12px; color:#666;">Solo lectura: esta pantalla no manda ni aprueba nada.</div>
+      ${cuerpo}
+      <div style="display:flex; gap:6px; margin-top:10px;">
+        <button type="button" class="btn" onclick="crmCampCargar()">Actualizar</button>
         <button type="button" onclick="crmCampCerrar()">Cerrar</button>
       </div>
-      <div style="font-size:12px; color:#7a5b00; margin-top:8px;">Por ahora los envíos quedan en cola, no se manda nada hasta que Meta apruebe la plantilla.</div>
     </div>`;
 }
-function crmCampAbrir() { _crmCamp.abierta = true; crmCampPintar(); }
+function crmCampAbrir() { _crmCamp.abierta = true; crmCampCargar(); }
 function crmCampCerrar() { _crmCamp.abierta = false; crmCampPintar(); }
-function crmCampAud(a) { _crmCamp.aud = a; crmCampPintar(); }
-function crmCampPers(v) { _crmCamp.personalizados = !!v; crmCampPintar(); }
-
-async function crmCampPreparar(prueba) {
-  if (!_crmCamp.fecha) { alert('Primero elegí hasta qué día tomás pedidos personalizados.'); return; }
-  let pub = crmCampPublico();
-  if (!pub.length) { alert('No hay clientes para este público.'); return; }
-  if (prueba) pub = pub.slice(0, 5);
-  const txt = _crmCamp.aud === 'mayor' ? 'mayoristas y talleres' : 'por menor';
-  if (!confirm((prueba ? 'PRUEBA: ' : '') + 'Dejar en cola ' + pub.length + ' mensajes (' + txt + '). Todavía no se envía nada. ¿Seguir?')) return;
-  const { data: camp, error } = await sb.from('campanas').insert({
-    nombre: 'Fin de año ' + (_crmCamp.aud === 'mayor' ? 'mayor y taller' : 'por menor') + (prueba ? ' (prueba)' : ''),
-    audiencia: _crmCamp.aud, fecha_limite: _crmCamp.fecha, estado: 'en_cola'
-  }).select().single();
-  if (error) { alert('No se pudo guardar: ' + error.message); return; }
-  const filas = pub.map(c => ({ campana_id: camp.id, cliente_id: c.id, telefono: c.tel, es_prueba: !!prueba }));
-  for (let i = 0; i < filas.length; i += 200) {
-    const { error: e2 } = await sb.from('campana_envios').insert(filas.slice(i, i + 200));
-    if (e2) { alert('Falló al guardar los envíos: ' + e2.message); return; }
-  }
-  alert('Listo: ' + filas.length + ' mensajes quedaron en cola.');
-}
-window.crmCampAbrir = crmCampAbrir; window.crmCampCerrar = crmCampCerrar; window.crmCampAud = crmCampAud;
-window.crmCampPers = crmCampPers; window.crmCampPreparar = crmCampPreparar; window._crmCamp = _crmCamp;
+window.crmCampAbrir = crmCampAbrir; window.crmCampCerrar = crmCampCerrar; window.crmCampCargar = crmCampCargar; window._crmCamp = _crmCamp;
 
 // ============================================================
 // NUEVO (27/09/2026): pagos fijos que se repiten todos los meses (sindicatos, impuestos,
