@@ -340,6 +340,7 @@ function pintarUsuarioActual() {
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaGastos()"><span class="nav-icon">📈</span><span class="nav-label">GASTOS</span></button>' : ''}
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaSueldos()"><span class="nav-icon">🔒</span><span class="nav-label">SUELDOS</span></button>' : ''}
       ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaWhatsappSalida()"><span class="nav-icon">📤</span><span class="nav-label">WHATSAPP</span></button>' : ''}
+      ${usuarioActual.rol === 'ADMIN' ? '<button onclick="pantallaCRMClientes()"><span class="nav-icon">👥</span><span class="nav-label">CLIENTES</span></button>' : ''}
     </div>`);
 }
 
@@ -8552,6 +8553,281 @@ async function pantallaWhatsappSalida() {
     </div>`).join('');
 }
 window.pantallaWhatsappSalida = pantallaWhatsappSalida;
+
+// ============================================================
+// NUEVO (24/11/2026): CRM — pantalla CLIENTES (solo ADMIN).
+// Por ahora SOLO MIRA: ficha por cliente (última compra, pedidos, total) y grupos con filtros.
+// NO manda ningún mensaje. Lee tandem.clientes y tandem.sobres; no escribe nada.
+// "Contactable" = tiene teléfono, no está marcado "sin avisos de WhatsApp" y acepta comunicaciones.
+// ============================================================
+let _crmClientes = null;
+let _crmFiltro = 'todos';
+let _crmSoloWsp = true;
+let _crmBusca = '';
+let _crmProd = '';
+let _crmBuscaCompra = '';
+
+const CRM_GRUPOS = [
+  { id: 'todos',      txt: 'Todos' },
+  { id: 'una_vez',    txt: 'Compraron 1 vez' },
+  { id: 'recompra',   txt: 'Recompradores (2 o más)' },
+  { id: 'una_2m',     txt: '1 vez, hace +2 meses' },
+  { id: 'envio',      txt: 'Con envío' },
+  { id: 'mayorista',  txt: 'Mayoristas / talleres' },
+  { id: 'sin_pedidos', txt: 'Sin pedidos' },
+  { id: 'con_email',  txt: 'Con email' }
+];
+
+const crmNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+async function crmLeerTodo(tabla, columnas, opciones) {
+  const o = opciones || {};
+  const filas = [];
+  for (let desde = 0; ; desde += 1000) {
+    let q = sb.from(tabla).select(columnas).order(o.orden || 'id').range(desde, desde + 999);
+    if (o.filtro) q = o.filtro(q);
+    const { data, error } = await q;
+    if (error) throw error;
+    filas.push(...data);
+    if (data.length < 1000) break;
+  }
+  return filas;
+}
+
+async function pantallaCRMClientes() {
+  if (!usuarioActual || usuarioActual.rol !== 'ADMIN') return;
+  render(`
+    ${pintarUsuarioActual()}
+    <style>
+    /* Apariencia estilo Odoo, SOLO para la pantalla Clientes (no cambia el resto del sistema) */
+    .crm-odoo { background:#f9fafb; border:1px solid #d8dadd; border-radius:6px; }
+    .crm-odoo h2 { color:#714b67; font-weight:600; margin:0 0 2px; }
+    .crm-odoo .crm-resumen { background:#fff; border:1px solid #d8dadd; border-left:4px solid #017e84; border-radius:4px; padding:8px 12px; font-size:13px; color:#374151; }
+    .crm-odoo input[type="text"] { background:#fff; border:1px solid #ced4da; border-radius:4px; }
+    .crm-odoo input[type="text"]:focus { border-color:#714b67; outline:none; box-shadow:0 0 0 2px rgba(113,75,103,.18); }
+    .crm-odoo .crm-grupos { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0; }
+    .crm-odoo .crm-chip { width:100%; margin:0; min-height:52px; padding:8px 10px; font-size:14px; font-weight:700; line-height:1.15; text-align:left; display:flex; justify-content:space-between; align-items:center; gap:8px; border-radius:6px; border:1.5px solid #714b67; background:#fff; color:#714b67; cursor:pointer; box-shadow:none; }
+    .crm-odoo .crm-chip:active { transform:scale(0.98); }
+    .crm-odoo .crm-chip.on { background:#714b67; color:#fff; }
+    .crm-odoo .crm-chip b { font-size:15px; min-width:30px; text-align:center; padding:3px 6px; border-radius:4px; background:#f1e9ef; color:#714b67; }
+    .crm-odoo .crm-chip.on b { background:rgba(255,255,255,.2); color:#fff; }
+    .crm-odoo .crm-card { background:#fff; border:1px solid #d8dadd; border-left:4px solid #714b67; border-radius:4px; padding:10px 12px; margin-bottom:8px; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+    .crm-odoo .crm-card.may { border-left-color:#017e84; }
+    .crm-odoo .crm-tag { font-size:11px; padding:1px 8px; border-radius:10px; background:#e9ecef; color:#495057; white-space:nowrap; }
+    .crm-odoo .crm-tag.may { background:#d6eeef; color:#015c61; }
+  </style>
+    <div class="card crm-odoo">
+      <h2>👥 Clientes</h2>
+      <div class="sub">Para ver quién compró, qué compró y cuándo. Por ahora solo mira: no manda mensajes.</div>
+      <div id="crm-cuerpo" style="margin-top:10px;">Cargando clientes...</div>
+    </div>`);
+  try {
+    const [clientes, sobres, movs, codigos] = await Promise.all([
+      crmLeerTodo('clientes', 'id, nombre, telefono, tipo_cliente, email, sin_avisos_whatsapp, acepta_comunicaciones', { filtro: q => q.eq('oculto', false) }),
+      crmLeerTodo('sobres', 'id, cliente_id, fecha_entrada, precio_total, canal, descripcion'),
+      // Qué compró: ingresos de caja con tipo de producto (códigos desde 1000), ligados a un cliente
+      crmLeerTodo('movimientos_caja', 'id, cliente_id, sobre_id, codigo, ingresa_egresa', { filtro: q => q.gte('codigo', 1000).not('cliente_id', 'is', null).ilike('ingresa_egresa', 'ingres%') }),
+      crmLeerTodo('codigos_producto', 'codigo, descripcion', { orden: 'codigo' })
+    ]);
+    const nombreCodigo = {};
+    codigos.forEach(c => { nombreCodigo[c.codigo] = c.descripcion; });
+    const porCliente = {};
+    const get = id => porCliente[id] || (porCliente[id] = { pedidos: 0, total: 0, ultima: null, ultimaDesc: '', envio: false, prods: {}, texto: '', sobreIds: new Set(), conTipo: new Set() });
+    sobres.forEach(s => {
+      if (!s.cliente_id) return;
+      const a = get(s.cliente_id);
+      a.pedidos++;
+      a.sobreIds.add(s.id);
+      a.total += Number(s.precio_total || 0);
+      if (s.fecha_entrada && (!a.ultima || s.fecha_entrada > a.ultima)) { a.ultima = s.fecha_entrada; a.ultimaDesc = s.descripcion || ''; }
+      if (s.canal === 'REDES_ENVIO') a.envio = true;
+      a.texto += ' ' + crmNorm(s.descripcion);
+    });
+    movs.forEach(m => {
+      const nom = nombreCodigo[m.codigo];
+      if (!nom) return;
+      const a = get(m.cliente_id);
+      // Se cuenta por PEDIDO (no por cobro): una seña + un saldo del mismo pedido son 1 sola compra
+      const unidad = m.sobre_id ? 's' + m.sobre_id : 'm' + m.id;
+      if (!a.prods[nom]) a.prods[nom] = new Set();
+      a.prods[nom].add(unidad);
+      if (m.sobre_id) a.conTipo.add(m.sobre_id);
+      a.texto += ' ' + crmNorm(nom);
+    });
+    const hoy = new Date();
+    _crmClientes = clientes.map(c => {
+      const a = porCliente[c.id] || { pedidos: 0, total: 0, ultima: null, ultimaDesc: '', envio: false, prods: {}, texto: '', sobreIds: new Set(), conTipo: new Set() };
+      const prodsN = {};
+      Object.keys(a.prods).forEach(n => { prodsN[n] = a.prods[n].size; });
+      let sinTipo = 0;
+      a.sobreIds.forEach(id => { if (!a.conTipo.has(id)) sinTipo++; });
+      const tel = String(c.telefono || '').replace(/\D/g, '');
+      return {
+        id: c.id, nombre: c.nombre || '', tipo: c.tipo_cliente || '', email: (c.email || '').trim(),
+        tel: tel, pedidos: a.pedidos, total: a.total, ultima: a.ultima, ultimaDesc: a.ultimaDesc, envio: a.envio,
+        prods: prodsN, sinTipo: sinTipo, texto: a.texto,
+        dias: a.ultima ? Math.floor((hoy - new Date(a.ultima)) / 86400000) : null,
+        contactable: !!tel && !c.sin_avisos_whatsapp && c.acepta_comunicaciones !== false
+      };
+    });
+    crmPintar();
+  } catch (e) {
+    document.getElementById('crm-cuerpo').innerHTML = `<div class="msg msg-error">No se pudieron cargar los clientes: ${esc(e.message || String(e))}</div>`;
+  }
+}
+window.pantallaCRMClientes = pantallaCRMClientes;
+
+function crmCumple(c, grupo) {
+  const consumidor = c.tipo === 'CONSUMIDOR_FINAL';
+  switch (grupo) {
+    case 'una_vez':     return consumidor && c.pedidos === 1;
+    case 'recompra':    return consumidor && c.pedidos >= 2;
+    case 'una_2m':      return consumidor && c.pedidos === 1 && c.dias !== null && c.dias > 60;
+    case 'envio':       return c.envio;
+    case 'mayorista':   return c.tipo === 'MAYORISTA' || c.tipo === 'TALLER';
+    case 'sin_pedidos': return c.pedidos === 0;
+    case 'con_email':   return !!c.email;
+    default:            return true;
+  }
+}
+
+function crmPintar() {
+  const box = document.getElementById('crm-cuerpo');
+  if (!box || !_crmClientes) return;
+  const qNombre = crmNorm(_crmBusca);
+  const qCompra = crmNorm(_crmBuscaCompra).trim();
+  const baseSinProd = _crmClientes.filter(c =>
+    (!_crmSoloWsp || c.contactable) &&
+    (!qNombre || crmNorm(c.nombre).includes(qNombre)) &&
+    (!qCompra || c.texto.includes(qCompra)));
+  const base = baseSinProd.filter(c => !_crmProd || c.prods[_crmProd]);
+  const conteo = id => base.filter(c => crmCumple(c, id)).length;
+  const lista = base.filter(c => crmCumple(c, _crmFiltro))
+    .sort((a, b) => (b.ultima || '').localeCompare(a.ultima || ''));
+  // tipos de producto para el desplegable (con cuántos clientes lo compraron)
+  const cuenta = {};
+  baseSinProd.forEach(c => Object.keys(c.prods).forEach(n => { cuenta[n] = (cuenta[n] || 0) + 1; }));
+  const tipos = Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a]);
+  if (_crmProd && !cuenta[_crmProd]) tipos.unshift(_crmProd);
+  const conEmail = _crmClientes.filter(c => c.email).length;
+  const plata = n => '$' + Number(n || 0).toLocaleString('es-AR');
+  const mostrar = lista.slice(0, 100);
+  box.innerHTML = `
+    <div class="crm-resumen">${_crmClientes.length} clientes · 📱 ${_crmClientes.filter(c => c.contactable).length} con WhatsApp para avisar · ✉️ ${conEmail} con email cargado</div>
+    <input type="text" id="crm-q-nombre" placeholder="Buscar por nombre" value="${esc(_crmBusca)}" oninput="crmBuscar(this.value)" autocomplete="off" style="margin-top:8px;">
+    <label style="font-size:13px; display:block; margin-top:8px;">Qué compró</label>
+    <select id="crm-q-prod" onchange="crmProducto(this.value)" style="width:100%; padding:10px; border:1px solid #ced4da; border-radius:4px; background:#fff;">
+      <option value="">Cualquier producto</option>
+      ${tipos.map(n => `<option value="${esc(n)}" ${n === _crmProd ? 'selected' : ''}>${esc(n)} (${cuenta[n] || 0})</option>`).join('')}
+    </select>
+    <input type="text" id="crm-q-compra" placeholder="Buscar en lo que pidió (ej: mamá, acero, inicial)" value="${esc(_crmBuscaCompra)}" oninput="crmBuscarCompra(this.value)" autocomplete="off" style="margin-top:8px;">
+    <label style="display:flex; gap:8px; align-items:center; font-size:13px; margin:8px 0 2px;">
+      <input type="checkbox" ${_crmSoloWsp ? 'checked' : ''} onchange="crmSoloWspCambio(this.checked)" style="width:auto;"> Solo clientes a los que se les puede avisar por WhatsApp
+    </label>
+    <div id="crm-camp"></div>
+    <div class="crm-grupos">
+      ${CRM_GRUPOS.map(g => `<button type="button" class="crm-chip ${g.id === _crmFiltro ? 'on' : ''}" onclick="crmFiltrar('${g.id}')">${g.txt} <b>${conteo(g.id)}</b></button>`).join('')}
+    </div>
+    <div style="font-size:13px; margin:6px 0;"><b>${lista.length}</b> clientes en este grupo${lista.length > 100 ? ' (se muestran los 100 con compra más reciente)' : ''}</div>
+    ${mostrar.length ? mostrar.map(c => {
+      const prods = Object.keys(c.prods).sort((a, b) => c.prods[b] - c.prods[a]);
+      const mayo = c.tipo === 'MAYORISTA' || c.tipo === 'TALLER';
+      return `
+      <div class="crm-card ${mayo ? 'may' : ''}">
+        <div style="display:flex; justify-content:space-between; gap:8px; align-items:center;"><b>${esc(c.nombre)}</b><span class="crm-tag ${mayo ? 'may' : ''}">${esc(etiquetaTipoCliente(c.tipo) || c.tipo)}</span></div>
+        <div style="font-size:13px; color:#555; margin-top:4px;">
+          ${c.pedidos ? `🛍️ ${c.pedidos} pedido${c.pedidos > 1 ? 's' : ''} · ${plata(c.total)} · última compra ${new Date(c.ultima).toLocaleDateString('es-AR')} (hace ${c.dias} días)` : 'Sin pedidos registrados'}
+        </div>
+        ${prods.length ? `<div style="margin-top:5px; display:flex; flex-wrap:wrap; gap:4px;">${prods.map(n => `<span class="crm-tag">${esc(n)}${c.prods[n] > 1 ? ' ×' + c.prods[n] : ''}</span>`).join('')}${c.sinTipo ? `<span class="crm-tag" style="background:#fff3cd; color:#7a5b00;">sin tipo de producto ×${c.sinTipo}</span>` : ''}</div>` : (c.sinTipo ? `<div style="margin-top:5px;"><span class="crm-tag" style="background:#fff3cd; color:#7a5b00;">sin tipo de producto ×${c.sinTipo}</span></div>` : '')}
+        ${c.ultimaDesc ? `<div style="font-size:12px; color:#666; margin-top:5px;">📝 Último pedido: ${esc(c.ultimaDesc.length > 90 ? c.ultimaDesc.slice(0, 90) + '…' : c.ultimaDesc)}</div>` : ''}
+        <div style="font-size:12px; color:#8a8378; margin-top:3px;">${c.tel ? '📱 ' + esc(c.tel) : '⚠️ sin teléfono'}${c.contactable ? '' : c.tel ? ' · 🚫 no avisar' : ''}${c.email ? ' · ✉️ ' + esc(c.email) : ''}${c.envio ? ' · 📦 con envío' : ''}</div>
+      </div>`; }).join('') : '<div class="vacio">No hay clientes en este grupo.</div>'}`;
+  crmCampPintar();
+}
+
+function crmRefocar(id, v) {
+  const inp = document.getElementById(id);
+  if (inp) { inp.focus(); inp.setSelectionRange(v.length, v.length); }
+}
+function crmFiltrar(id) { _crmFiltro = id; crmPintar(); }
+function crmSoloWspCambio(v) { _crmSoloWsp = !!v; crmPintar(); }
+function crmProducto(v) { _crmProd = v; crmPintar(); }
+function crmBuscar(v) { _crmBusca = v; crmPintar(); crmRefocar('crm-q-nombre', v); }
+function crmBuscarCompra(v) { _crmBuscaCompra = v; crmPintar(); crmRefocar('crm-q-compra', v); }
+window.crmFiltrar = crmFiltrar; window.crmSoloWspCambio = crmSoloWspCambio; window.crmBuscar = crmBuscar;
+window.crmProducto = crmProducto; window.crmBuscarCompra = crmBuscarCompra;
+
+// ============================================================
+// CRM paso 2 (07/12/2026): preparar una campaña de WhatsApp (fin de año).
+// Separa "por menor" de "por mayor y taller", deja el registro en tandem.campanas y
+// tandem.campana_envios. "Probar con 5" y "Preparar a todos" SOLO dejan los envíos en cola
+// (estado 'pendiente'); el envío real se activa cuando la plantilla esté aprobada por Meta.
+// ============================================================
+let _crmCamp = { aud: 'menor', personalizados: true, fecha: '', abierta: false };
+const CRM_RX_PERSONAL = /sello|grabad|personaliz|inicial/;
+
+function crmCampPublico() {
+  const mayo = c => c.tipo === 'MAYORISTA' || c.tipo === 'TALLER';
+  return (_crmClientes || []).filter(c => {
+    if (!c.contactable) return false;
+    if (_crmCamp.aud === 'mayor') return mayo(c);
+    if (mayo(c)) return false;
+    if (!_crmCamp.personalizados) return true;
+    return CRM_RX_PERSONAL.test(c.texto) || Object.keys(c.prods).some(n => CRM_RX_PERSONAL.test(crmNorm(n)));
+  });
+}
+
+function crmCampPintar() {
+  const box = document.getElementById('crm-camp');
+  if (!box) return;
+  if (!_crmCamp.abierta) { box.innerHTML = `<button type="button" class="crm-chip" style="width:100%; margin:8px 0;" onclick="crmCampAbrir()">📣 Campaña de WhatsApp (fin de año)</button>`; return; }
+  const n = crmCampPublico().length;
+  const menor = _crmCamp.aud === 'menor';
+  box.innerHTML = `
+    <div class="crm-card" style="border-left-color:#d4a017;">
+      <b>📣 Campaña de fin de año</b>
+      <div style="margin-top:8px; display:flex; gap:6px;">
+        <button type="button" class="crm-chip ${menor ? 'on' : ''}" onclick="crmCampAud('menor')">Por menor</button>
+        <button type="button" class="crm-chip ${menor ? '' : 'on'}" onclick="crmCampAud('mayor')">Mayoristas y talleres</button>
+      </div>
+      ${menor ? `<label style="display:flex; gap:8px; align-items:center; font-size:13px; margin-top:8px;"><input type="checkbox" ${_crmCamp.personalizados ? 'checked' : ''} onchange="crmCampPers(this.checked)" style="width:auto;"> Solo quienes compraron anillos personalizados, sellos o grabados</label>` : ''}
+      <label style="font-size:13px; display:block; margin-top:8px;">Pedidos personalizados hasta el día</label>
+      <input type="date" value="${esc(_crmCamp.fecha)}" onchange="_crmCamp.fecha=this.value" style="width:100%;">
+      <div style="font-size:14px; margin:10px 0;"><b>${n}</b> clientes recibirían este mensaje (ya sin los que no hay que avisar)</div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn" onclick="crmCampPreparar(true)">Probar con 5</button>
+        <button type="button" class="btn" onclick="crmCampPreparar(false)">Preparar envío a los ${n}</button>
+        <button type="button" onclick="crmCampCerrar()">Cerrar</button>
+      </div>
+      <div style="font-size:12px; color:#7a5b00; margin-top:8px;">Por ahora los envíos quedan en cola, no se manda nada hasta que Meta apruebe la plantilla.</div>
+    </div>`;
+}
+function crmCampAbrir() { _crmCamp.abierta = true; crmCampPintar(); }
+function crmCampCerrar() { _crmCamp.abierta = false; crmCampPintar(); }
+function crmCampAud(a) { _crmCamp.aud = a; crmCampPintar(); }
+function crmCampPers(v) { _crmCamp.personalizados = !!v; crmCampPintar(); }
+
+async function crmCampPreparar(prueba) {
+  if (!_crmCamp.fecha) { alert('Primero elegí hasta qué día tomás pedidos personalizados.'); return; }
+  let pub = crmCampPublico();
+  if (!pub.length) { alert('No hay clientes para este público.'); return; }
+  if (prueba) pub = pub.slice(0, 5);
+  const txt = _crmCamp.aud === 'mayor' ? 'mayoristas y talleres' : 'por menor';
+  if (!confirm((prueba ? 'PRUEBA: ' : '') + 'Dejar en cola ' + pub.length + ' mensajes (' + txt + '). Todavía no se envía nada. ¿Seguir?')) return;
+  const { data: camp, error } = await sb.from('campanas').insert({
+    nombre: 'Fin de año ' + (_crmCamp.aud === 'mayor' ? 'mayor y taller' : 'por menor') + (prueba ? ' (prueba)' : ''),
+    audiencia: _crmCamp.aud, fecha_limite: _crmCamp.fecha, estado: 'en_cola'
+  }).select().single();
+  if (error) { alert('No se pudo guardar: ' + error.message); return; }
+  const filas = pub.map(c => ({ campana_id: camp.id, cliente_id: c.id, telefono: c.tel, es_prueba: !!prueba }));
+  for (let i = 0; i < filas.length; i += 200) {
+    const { error: e2 } = await sb.from('campana_envios').insert(filas.slice(i, i + 200));
+    if (e2) { alert('Falló al guardar los envíos: ' + e2.message); return; }
+  }
+  alert('Listo: ' + filas.length + ' mensajes quedaron en cola.');
+}
+window.crmCampAbrir = crmCampAbrir; window.crmCampCerrar = crmCampCerrar; window.crmCampAud = crmCampAud;
+window.crmCampPers = crmCampPers; window.crmCampPreparar = crmCampPreparar; window._crmCamp = _crmCamp;
 
 // ============================================================
 // NUEVO (27/09/2026): pagos fijos que se repiten todos los meses (sindicatos, impuestos,
