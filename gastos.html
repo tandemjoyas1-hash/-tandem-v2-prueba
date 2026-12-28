@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Mis gastos</title>
+<link rel="manifest" href="manifest-gastos.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#1a1a1a">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f4efe4;color:#1a1a1a}
+main{max-width:480px;margin:0 auto;padding:12px 12px 90px}
+.card{background:#fff;border-radius:14px;padding:16px;margin-bottom:12px}
+h1{font-size:22px;margin:0 0 8px}
+label{display:block;font-weight:600;margin:14px 0 6px}
+input,select{width:100%;font-size:18px;padding:12px;border:1px solid #ccc;border-radius:10px;background:#fff}
+#monto{font-size:34px;text-align:center}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+button{font-size:16px;border:1px solid #bbb;background:#fff;color:#1a1a1a;border-radius:10px;padding:12px 14px}
+button.on{background:#1a1a1a;color:#fff;border-color:#1a1a1a}
+button.ok{width:100%;background:#1f7a3d;border-color:#1f7a3d;color:#fff;font-size:20px;margin-top:18px}
+button:disabled{opacity:.5}
+.total{font-size:30px;font-weight:700;text-align:center}
+.sub{text-align:center;color:#666}
+.fila{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #eee;align-items:center}
+.fila small{color:#666;display:block}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px;background:#fff;border-top:1px solid #ddd}
+nav button{flex:1}
+.msg{margin-top:10px;text-align:center;font-weight:600}
+.err{color:#b00020}
+.mes{display:flex;justify-content:space-between;align-items:center}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const URL_SB = 'https://vbkpczhbudktbkclqncy.supabase.co';
+const KEY = 'sb_publishable_wpv2kS2qMJFBhEOlGrWg3g_FWt8IFZn';
+const DUENO = 'd13bd821-b3e0-4d2d-bcc6-0a1b0409698e';
+const MEDIOS = ['Efectivo', 'Tarjeta', 'Mi cuenta', 'Cuenta Carla', 'Cuenta Laureano'];
+// Sesión separada de la del punto de venta, para no mezclar usuarios.
+const sb = window.supabase.createClient(URL_SB, KEY, { db: { schema: 'tandem' }, auth: { storageKey: 'gastos_personales_sesion' } });
+const app = document.getElementById('app');
+const $ = id => document.getElementById(id);
+const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const plata = n => '$' + Number(n).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+const hoy = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Cordoba' }).format(new Date());
+
+let vista = 'anotar', mes = hoy().slice(0, 7), categorias = [], gastos = [];
+let sel = { categoria: null, medio: null, fijo: false };
+let borrador = { monto: '', nota: '', fecha: '' };
+
+function pantallaLogin(msg) {
+  app.innerHTML = `<div class="card"><h1>Mis gastos</h1>
+    <label for="pin">Tu PIN (usuario Mauricio)</label>
+    <input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">
+    <button class="ok" id="entrar">Entrar</button>
+    <div class="msg err">${esc(msg || '')}</div></div>`;
+  $('entrar').onclick = entrar;
+  $('pin').onkeydown = e => { if (e.key === 'Enter') entrar(); };
+}
+
+async function entrar() {
+  const pin = $('pin').value.trim();
+  if (!/^\d{2,6}$/.test(pin)) return pantallaLogin('El PIN son de 2 a 6 números.');
+  $('entrar').disabled = true;
+  try {
+    const r = await fetch(URL_SB + '/functions/v1/login-pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usuario_id: DUENO, pin }) });
+    const c = await r.json();
+    if (!r.ok) return pantallaLogin(c.error || 'PIN incorrecto.');
+    const { error } = await sb.auth.setSession({ access_token: c.access_token, refresh_token: c.refresh_token });
+    if (error) return pantallaLogin('No se pudo iniciar sesión.');
+    await cargar();
+  } catch (e) { pantallaLogin('No se pudo conectar. Probá de nuevo.'); }
+}
+
+async function cargar() {
+  const [a, m] = mes.split('-').map(Number);
+  const desde = mes + '-01';
+  const hasta = new Date(Date.UTC(a, m, 1)).toISOString().slice(0, 10);
+  const [c, g] = await Promise.all([
+    sb.from('gastos_personales_categorias').select('nombre').order('created_at'),
+    sb.from('gastos_personales').select('*').gte('fecha', desde).lt('fecha', hasta).order('fecha', { ascending: false }).order('created_at', { ascending: false })
+  ]);
+  if (c.error || g.error) {
+    app.innerHTML = `<div class="card"><div class="msg err">No se pudieron leer los gastos.</div><button class="ok" id="re">Reintentar</button></div>`;
+    $('re').onclick = arrancar;
+    return;
+  }
+  categorias = c.data.map(x => x.nombre);
+  gastos = g.data;
+  dibujar();
+}
+
+const total = lista => lista.reduce((s, g) => s + Number(g.monto), 0);
+const nombreMes = () => new Date(mes + '-15T12:00:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
+
+function encabezado() {
+  return `<div class="card"><div class="mes"><button id="ant" aria-label="Mes anterior">‹</button><div class="sub">${esc(nombreMes())}</div><button id="sig" aria-label="Mes siguiente">›</button></div>
+    <div class="total">${plata(total(gastos))}</div>
+    <div class="sub">Fijos ${plata(total(gastos.filter(g => g.fijo)))} · Variables ${plata(total(gastos.filter(g => !g.fijo)))}</div></div>`;
+}
+
+const chips = (items, activo, clase) => items.map((x, i) => `<button type="button" class="${clase}${x === activo ? ' on' : ''}" data-i="${i}">${esc(x)}</button>`).join('');
+
+function dibujar(aviso) {
+  let cuerpo = '';
+  if (vista === 'anotar') {
+    cuerpo = `<div class="card">
+      <label for="monto">Monto</label><input id="monto" inputmode="decimal" placeholder="0" value="${esc(borrador.monto)}">
+      <label>Qué fue</label><div class="chips">${chips(categorias, sel.categoria, 'cat')}<button type="button" id="nueva">+ Agregar</button></div>
+      <label>Cómo pagaste</label><div class="chips">${chips(MEDIOS, sel.medio, 'med')}</div>
+      <label>Tipo</label><div class="chips"><button type="button" id="var" class="${sel.fijo ? '' : 'on'}">Variable</button><button type="button" id="fij" class="${sel.fijo ? 'on' : ''}">Fijo</button></div>
+      <label for="nota">Nota (opcional)</label><input id="nota" value="${esc(borrador.nota)}">
+      <label for="fecha">Fecha</label><input id="fecha" type="date" value="${esc(borrador.fecha || hoy())}">
+      <button class="ok" id="guardar">Guardar</button><div class="msg" id="msg">${esc(aviso || '')}</div></div>`;
+  } else if (vista === 'mes') {
+    cuerpo = `<div class="card">${gastos.length ? gastos.map((g, i) => `<div class="fila"><div><b>${esc(g.categoria)}</b><small>${esc(g.fecha.slice(8))}/${esc(g.fecha.slice(5, 7))} · ${esc(g.medio)}${g.fijo ? ' · fijo' : ''}${g.nota ? ' · ' + esc(g.nota) : ''}</small></div><div><b>${plata(g.monto)}</b> <button class="borrar" data-i="${i}" aria-label="Borrar">✕</button></div></div>`).join('') : '<div class="sub">Todavía no hay gastos este mes.</div>'}</div>`;
+  } else {
+    const agrupar = campo => Object.entries(gastos.reduce((o, g) => (o[g[campo]] = (o[g[campo]] || 0) + Number(g.monto), o), {})).sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `<div class="fila"><span>${esc(k)}</span><b>${plata(v)}</b></div>`).join('') || '<div class="sub">Sin datos.</div>';
+    cuerpo = `<div class="card"><h1>Por categoría</h1>${agrupar('categoria')}</div><div class="card"><h1>Por forma de pago</h1>${agrupar('medio')}</div>`;
+  }
+  app.innerHTML = encabezado() + cuerpo + `<nav>${[['anotar', 'Anotar'], ['mes', 'Mes'], ['resumen', 'Resumen']].map(([v, t]) => `<button data-v="${v}" class="${v === vista ? 'on' : ''}">${t}</button>`).join('')}</nav>`;
+  enganchar();
+}
+
+function recordar() {
+  if ($('monto')) borrador = { monto: $('monto').value, nota: $('nota').value, fecha: $('fecha').value };
+}
+
+function cambiarMes(d) {
+  recordar();
+  const [a, m] = mes.split('-').map(Number);
+  mes = new Date(Date.UTC(a, m - 1 + d, 1)).toISOString().slice(0, 7);
+  cargar();
+}
+
+// Acepta "70.000", "70000" y "1500,50".
+function leerMonto(t) {
+  const s = t.replace(/[$\s]/g, '');
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) return Number(s.replace(/\./g, '').replace(',', '.'));
+  if (/^\d+([.,]\d{1,2})?$/.test(s)) return Number(s.replace(',', '.'));
+  return NaN;
+}
+
+function enganchar() {
+  $('ant').onclick = () => cambiarMes(-1);
+  $('sig').onclick = () => cambiarMes(1);
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => { recordar(); vista = b.dataset.v; dibujar(); });
+  document.querySelectorAll('.cat').forEach(b => b.onclick = () => { recordar(); sel.categoria = categorias[b.dataset.i]; dibujar(); });
+  document.querySelectorAll('.med').forEach(b => b.onclick = () => { recordar(); sel.medio = MEDIOS[b.dataset.i]; dibujar(); });
+  document.querySelectorAll('.borrar').forEach(b => b.onclick = async () => {
+    const g = gastos[b.dataset.i];
+    if (!confirm('¿Borrar ' + g.categoria + ' ' + plata(g.monto) + '?')) return;
+    const { error } = await sb.from('gastos_personales').delete().eq('id', g.id);
+    if (error) alert('No se pudo borrar.'); else cargar();
+  });
+  if (!$('guardar')) return;
+  $('var').onclick = () => { recordar(); sel.fijo = false; dibujar(); };
+  $('fij').onclick = () => { recordar(); sel.fijo = true; dibujar(); };
+  $('nueva').onclick = async () => {
+    recordar();
+    const n = (prompt('Nombre del botón nuevo') || '').trim().slice(0, 30);
+    if (!n) return;
+    if (!categorias.includes(n)) {
+      const { error } = await sb.from('gastos_personales_categorias').insert({ nombre: n });
+      if (error) return dibujar('No se pudo agregar.');
+      categorias.push(n);
+    }
+    sel.categoria = n;
+    dibujar();
+  };
+  $('guardar').onclick = async () => {
+    recordar();
+    const monto = leerMonto(borrador.monto);
+    if (!(monto > 0)) return dibujar('Escribí un monto válido.');
+    if (!sel.categoria) return dibujar('Elegí qué fue.');
+    if (!sel.medio) return dibujar('Elegí cómo pagaste.');
+    $('guardar').disabled = true;
+    const fecha = borrador.fecha || hoy();
+    const { error } = await sb.from('gastos_personales').insert({ monto, categoria: sel.categoria, medio: sel.medio, fijo: sel.fijo, nota: borrador.nota.trim() || null, fecha });
+    if (error) return dibujar('No se guardó. Probá de nuevo.');
+    borrador = { monto: '', nota: '', fecha: '' };
+    sel = { categoria: null, medio: null, fijo: false };
+    mes = fecha.slice(0, 7);
+    await cargar();
+    $('msg').textContent = 'Guardado: ' + plata(monto);
+  };
+}
+
+async function arrancar() {
+  const { data } = await sb.auth.getSession();
+  if (data.session) await cargar(); else pantallaLogin();
+}
+arrancar();
+</script>
+</body>
+</html>
