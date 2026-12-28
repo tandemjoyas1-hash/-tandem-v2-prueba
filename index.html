@@ -6305,6 +6305,25 @@ async function buscarSobreDetalle() {
       </div>
       <div>Precio total: $${(Number(s.precio_total) || 0).toLocaleString('es-AR')} · Pagado: $${pagado.toLocaleString('es-AR')} · Saldo: $${saldo.toLocaleString('es-AR')}</div>
 
+      ${(!s.fecha_salida && !s.listo) ? `
+      <div class="lista-sobre" style="margin:10px 0; border:2px solid #c9b27c;">
+        <div style="font-weight:800;">🔄 Pasar a otro lado (cambiar el estado del sobre)</div>
+        <div style="font-size:13px; color:#555; margin:2px 0 6px;">Ahora: ${esc(estadoDeSobre(s))}</div>
+        <select id="bs-pasar-destino">
+          <option value="">— Elegí adónde pasa —</option>
+          <option value="Daniel">↗ Daniel</option>
+          <option value="Pachula">↗ Pachula</option>
+          <option value="DISEÑO">🎨 Diseño</option>
+          <option value="GRABADO">✏️ Grabado</option>
+          <option value="Laureano">🧪 Banco de Laureano</option>
+          <option value="CANASTO DE SEÑAS">🧺 Canasto de señas (retirar en proveedor)</option>
+          <option value="PEDIDO DE FUNDICIÓN">🔥 Pedido de fundición</option>
+          <option value="DISEÑO A CONFIRMAR">🎨 Diseño a confirmar (con el cliente)</option>
+        </select>
+        <button type="button" class="btn btn-oro" style="margin-top:8px;" onclick="pasarSobreDesdeDetalle('${s.id}', '${esc(s.numero)}', ${s.baja_taller ? 'true' : 'false'})">🔄 Pasar el sobre</button>
+        <div id="bs-pasar-msg"></div>
+      </div>` : ''}
+
       ${(s.canal === 'REDES_ENVIO') ? `
       <div class="lista-sobre" style="margin:10px 0;">
         <div style="font-weight:700; margin-bottom:6px;">📦 Datos del envío</div>
@@ -6373,6 +6392,26 @@ async function deshacerListo(sobreId, numero) {
   volverADetalleSobre(numero);
 }
 window.deshacerListo = deshacerListo;
+
+// (28/12/2026) Cambiar el lugar del sobre sin salir de SOBRES (antes había que ir a Taller/Regreso)
+async function pasarSobreDesdeDetalle(sobreId, numero, yaEnTaller) {
+  const msg = document.getElementById('bs-pasar-msg');
+  const destino = document.getElementById('bs-pasar-destino').value;
+  if (!destino) { msg.innerHTML = '<div class="msg msg-error">Elegí adónde pasa el sobre.</div>'; return; }
+  msg.innerHTML = '<div class="msg">Guardando...</div>';
+  const cambios = { orfebre: destino, salida_taller_at: null };
+  if (!yaEnTaller) cambios.baja_taller = new Date().toISOString();
+  const { error } = await sb.from('sobres').update(cambios).eq('id', sobreId);
+  if (error) { msg.innerHTML = `<div class="msg msg-error">${esc(error.message)}</div>`; return; }
+  await sb.from('historial_sobres').insert({
+    sobre_id: sobreId,
+    evento: yaEnTaller ? 'REASIGNADO' : 'BAJA A TALLER',
+    detalle: 'Pasó a ' + destino + ' (desde Sobres, lo cambió: ' + (usuarioActual ? usuarioActual.nombre : '') + ')'
+  });
+  msg.innerHTML = `<div class="msg msg-ok">✅ Sobre ${esc(numero)} pasó a ${esc(destino)}.</div>`;
+  setTimeout(() => { const inp = document.getElementById('bs-numero'); if (inp && inp.value) buscarSobreDetalle(); }, 900);
+}
+window.pasarSobreDesdeDetalle = pasarSobreDesdeDetalle;
 
 function toggleCancelarSobre() {
   const box = document.getElementById('bs-cancelar-box');
