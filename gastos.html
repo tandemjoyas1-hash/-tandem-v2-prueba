@@ -12,7 +12,7 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,sans-serif;background:#f4efe4;color:#1a1a1a}
-main{max-width:480px;margin:0 auto;padding:12px 12px 90px}
+main{max-width:480px;margin:0 auto;padding:12px}
 .card{background:#fff;border-radius:14px;padding:16px;margin-bottom:12px}
 h1{font-size:22px;margin:0 0 8px}
 label{display:block;font-weight:600;margin:14px 0 6px}
@@ -27,11 +27,8 @@ button:disabled{opacity:.5}
 .sub{text-align:center;color:#666}
 .fila{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #eee;align-items:center}
 .fila small{color:#666;display:block}
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px;background:#fff;border-top:1px solid #ddd}
-nav button{flex:1}
 .msg{margin-top:10px;text-align:center;font-weight:600}
 .err{color:#b00020}
-.mes{display:flex;justify-content:space-between;align-items:center}
 </style>
 </head>
 <body>
@@ -49,9 +46,9 @@ const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&a
 const plata = n => '$' + Number(n).toLocaleString('es-AR', { maximumFractionDigits: 2 });
 const hoy = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Cordoba' }).format(new Date());
 
-let vista = 'anotar', mes = hoy().slice(0, 7), categorias = [], gastos = [];
-let sel = { categoria: null, medio: null, fijo: false };
-let borrador = { monto: '', nota: '', fecha: '' };
+let mes = hoy().slice(0, 7), categorias = [], gastos = [];
+let sel = { categoria: null, medio: null };
+let borrador = { monto: '', nota: '' };
 
 function pantallaLogin(msg) {
   app.innerHTML = `<div class="card"><h1>Mis gastos</h1>
@@ -78,6 +75,7 @@ async function entrar() {
 }
 
 async function cargar() {
+  mes = hoy().slice(0, 7);
   const [a, m] = mes.split('-').map(Number);
   const desde = mes + '-01';
   const hasta = new Date(Date.UTC(a, m, 1)).toISOString().slice(0, 10);
@@ -99,44 +97,25 @@ const total = lista => lista.reduce((s, g) => s + Number(g.monto), 0);
 const nombreMes = () => new Date(mes + '-15T12:00:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
 
 function encabezado() {
-  return `<div class="card"><div class="mes"><button id="ant" aria-label="Mes anterior">‹</button><div class="sub">${esc(nombreMes())}</div><button id="sig" aria-label="Mes siguiente">›</button></div>
-    <div class="total">${plata(total(gastos))}</div>
-    <div class="sub">Fijos ${plata(total(gastos.filter(g => g.fijo)))} · Variables ${plata(total(gastos.filter(g => !g.fijo)))}</div></div>`;
+  return `<div class="card"><div class="sub">Gastado en ${esc(nombreMes())}</div><div class="total">${plata(total(gastos))}</div></div>`;
 }
 
 const chips = (items, activo, clase) => items.map((x, i) => `<button type="button" class="${clase}${x === activo ? ' on' : ''}" data-i="${i}">${esc(x)}</button>`).join('');
 
 function dibujar(aviso) {
-  let cuerpo = '';
-  if (vista === 'anotar') {
-    cuerpo = `<div class="card">
+  const formulario = `<div class="card">
       <label for="monto">Monto</label><input id="monto" inputmode="decimal" placeholder="0" value="${esc(borrador.monto)}">
       <label>Qué fue</label><div class="chips">${chips(categorias, sel.categoria, 'cat')}<button type="button" id="nueva">+ Agregar</button></div>
       <label>Cómo pagaste</label><div class="chips">${chips(MEDIOS, sel.medio, 'med')}</div>
-      <label>Tipo</label><div class="chips"><button type="button" id="var" class="${sel.fijo ? '' : 'on'}">Variable</button><button type="button" id="fij" class="${sel.fijo ? 'on' : ''}">Fijo</button></div>
       <label for="nota">Nota (opcional)</label><input id="nota" value="${esc(borrador.nota)}">
-      <label for="fecha">Fecha</label><input id="fecha" type="date" value="${esc(borrador.fecha || hoy())}">
       <button class="ok" id="guardar">Guardar</button><div class="msg" id="msg">${esc(aviso || '')}</div></div>`;
-  } else if (vista === 'mes') {
-    cuerpo = `<div class="card">${gastos.length ? gastos.map((g, i) => `<div class="fila"><div><b>${esc(g.categoria)}</b><small>${esc(g.fecha.slice(8))}/${esc(g.fecha.slice(5, 7))} · ${esc(g.medio)}${g.fijo ? ' · fijo' : ''}${g.nota ? ' · ' + esc(g.nota) : ''}</small></div><div><b>${plata(g.monto)}</b> <button class="borrar" data-i="${i}" aria-label="Borrar">✕</button></div></div>`).join('') : '<div class="sub">Todavía no hay gastos este mes.</div>'}</div>`;
-  } else {
-    const agrupar = campo => Object.entries(gastos.reduce((o, g) => (o[g[campo]] = (o[g[campo]] || 0) + Number(g.monto), o), {})).sort((a, b) => b[1] - a[1])
-      .map(([k, v]) => `<div class="fila"><span>${esc(k)}</span><b>${plata(v)}</b></div>`).join('') || '<div class="sub">Sin datos.</div>';
-    cuerpo = `<div class="card"><h1>Por categoría</h1>${agrupar('categoria')}</div><div class="card"><h1>Por forma de pago</h1>${agrupar('medio')}</div>`;
-  }
-  app.innerHTML = encabezado() + cuerpo + `<nav>${[['anotar', 'Anotar'], ['mes', 'Mes'], ['resumen', 'Resumen']].map(([v, t]) => `<button data-v="${v}" class="${v === vista ? 'on' : ''}">${t}</button>`).join('')}</nav>`;
+  const lista = `<div class="card"><h1>Este mes</h1>${gastos.length ? gastos.map((g, i) => `<div class="fila"><div><b>${esc(g.categoria)}</b><small>${esc(g.fecha.slice(8))}/${esc(g.fecha.slice(5, 7))} · ${esc(g.medio)}${g.nota ? ' · ' + esc(g.nota) : ''}</small></div><div><b>${plata(g.monto)}</b> <button class="borrar" data-i="${i}" aria-label="Borrar">✕</button></div></div>`).join('') : '<div class="sub">Todavía no hay gastos este mes.</div>'}</div>`;
+  app.innerHTML = encabezado() + formulario + lista;
   enganchar();
 }
 
 function recordar() {
-  if ($('monto')) borrador = { monto: $('monto').value, nota: $('nota').value, fecha: $('fecha').value };
-}
-
-function cambiarMes(d) {
-  recordar();
-  const [a, m] = mes.split('-').map(Number);
-  mes = new Date(Date.UTC(a, m - 1 + d, 1)).toISOString().slice(0, 7);
-  cargar();
+  if ($('monto')) borrador = { monto: $('monto').value, nota: $('nota').value };
 }
 
 // Acepta "70.000", "70000" y "1500,50".
@@ -148,9 +127,6 @@ function leerMonto(t) {
 }
 
 function enganchar() {
-  $('ant').onclick = () => cambiarMes(-1);
-  $('sig').onclick = () => cambiarMes(1);
-  document.querySelectorAll('nav button').forEach(b => b.onclick = () => { recordar(); vista = b.dataset.v; dibujar(); });
   document.querySelectorAll('.cat').forEach(b => b.onclick = () => { recordar(); sel.categoria = categorias[b.dataset.i]; dibujar(); });
   document.querySelectorAll('.med').forEach(b => b.onclick = () => { recordar(); sel.medio = MEDIOS[b.dataset.i]; dibujar(); });
   document.querySelectorAll('.borrar').forEach(b => b.onclick = async () => {
@@ -159,9 +135,6 @@ function enganchar() {
     const { error } = await sb.from('gastos_personales').delete().eq('id', g.id);
     if (error) alert('No se pudo borrar.'); else cargar();
   });
-  if (!$('guardar')) return;
-  $('var').onclick = () => { recordar(); sel.fijo = false; dibujar(); };
-  $('fij').onclick = () => { recordar(); sel.fijo = true; dibujar(); };
   $('nueva').onclick = async () => {
     recordar();
     const n = (prompt('Nombre del botón nuevo') || '').trim().slice(0, 30);
@@ -181,12 +154,11 @@ function enganchar() {
     if (!sel.categoria) return dibujar('Elegí qué fue.');
     if (!sel.medio) return dibujar('Elegí cómo pagaste.');
     $('guardar').disabled = true;
-    const fecha = borrador.fecha || hoy();
-    const { error } = await sb.from('gastos_personales').insert({ monto, categoria: sel.categoria, medio: sel.medio, fijo: sel.fijo, nota: borrador.nota.trim() || null, fecha });
+    const fecha = hoy();
+    const { error } = await sb.from('gastos_personales').insert({ monto, categoria: sel.categoria, medio: sel.medio, nota: borrador.nota.trim() || null, fecha });
     if (error) return dibujar('No se guardó. Probá de nuevo.');
-    borrador = { monto: '', nota: '', fecha: '' };
-    sel = { categoria: null, medio: null, fijo: false };
-    mes = fecha.slice(0, 7);
+    borrador = { monto: '', nota: '' };
+    sel = { categoria: null, medio: null };
     await cargar();
     $('msg').textContent = 'Guardado: ' + plata(monto);
   };
