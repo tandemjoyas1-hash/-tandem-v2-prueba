@@ -55,6 +55,7 @@ form{display:flex;gap:8px;padding:8px 14px calc(8px + env(safe-area-inset-bottom
 </style>
 <style>
 button.gris{background:var(--line)}
+#posponer{width:100%;align-items:center}
 #entrar{margin:auto;width:min(92vw,340px);background:var(--card);padding:18px;border-radius:12px;display:flex;flex-direction:column;gap:10px}
 #nota{padding:10px 14px;background:var(--card);border-top:1px solid var(--line);color:var(--mute)}
 body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar{display:none}
@@ -83,13 +84,17 @@ const URL_SB="https://vbkpczhbudktbkclqncy.supabase.co";
 const sb=window.supabase.createClient(URL_SB,"sb_publishable_wpv2kS2qMJFBhEOlGrWg3g_FWt8IFZn",{db:{schema:"tandem"},auth:{storageKey:"tandemChats"}});
 const DIA=864e5;
 const TIPOS={image:"📷 Foto",video:"🎥 Video",audio:"🎤 Audio",document:"📄 Archivo",sticker:"Sticker",location:"📍 Ubicación",contacts:"👤 Contacto"};
-let marcas=new Map(),chats=[],sel=null,filtro="sin",reloj;
+let marcas=new Map(),chats=[],sel=null,filtro="sin",elegir=null,reloj;
 const $=id=>document.getElementById(id);
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
 function boton(txt,fn,cls){const b=el("button",cls,txt);b.type="button";b.onclick=fn;return b}
 function hacen(ms){const m=Math.max(0,Math.floor(ms/60000));return m<60?m+" min":m<1440?Math.floor(m/60)+" h":Math.floor(m/1440)+" d"}
 const hora=t=>new Date(t).toLocaleString("es-AR",{timeZone:"America/Argentina/Cordoba",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const texto=m=>m.tipo=="text"||m.tipo=="button"||m.tipo=="interactive"||m.tipo=="reaction"?m.texto||"":(TIPOS[m.tipo]||"Mensaje ("+m.tipo+")")+(m.texto?": "+m.texto:"");
+
+// "Mañana" y "en 3 días" vuelven a la hora de apertura; si cae domingo, pasa al lunes
+function alAbrir(dias){const d=new Date();d.setDate(d.getDate()+dias);if(d.getDay()==0)d.setDate(d.getDate()+1);d.setHours(d.getDay()==6?10:9,d.getDay()==6?0:30,0,0);return d}
+const POSPONER=[["Sin recordatorio",()=>null],["En 2 horas",()=>new Date(Date.now()+72e5)],["Mañana",()=>alAbrir(1)],["En 3 días",()=>alAbrir(3)]];
 
 function armar(filas){
   const por=new Map();
@@ -98,7 +103,8 @@ function armar(filas){
     if(m.nombre)c.n=m.nombre;c.m.push(m);
   }
   for(const c of por.values()){
-    const ult=c.m[c.m.length-1];c.ult=Date.parse(ult.fecha);const k=marcas.get(c.tel);c.sin=k&&Date.parse(k.hasta)>=c.ult?k.sin_atender:ult.direccion=="entrante";
+    const ult=c.m[c.m.length-1];c.ult=Date.parse(ult.fecha);const k=marcas.get(c.tel);const vale=k&&Date.parse(k.hasta)>=c.ult,cuando=vale&&k.volver?Date.parse(k.volver):0; // un mensaje nuevo anula la marca
+    c.sin=vale?k.sin_atender||(cuando>0&&cuando<=Date.now()):ult.direccion=="entrante";c.vuelve=cuando>Date.now()?cuando:0;
     const cli=c.m.filter(x=>x.direccion=="entrante").pop();
     c.queda=cli?Date.parse(cli.fecha)+DIA-Date.now():0;
     c.nuevos=0;while(c.nuevos<c.m.length&&c.m[c.m.length-1-c.nuevos].direccion=="entrante")c.nuevos++;
@@ -119,14 +125,20 @@ function pintar(){
     const d=el("div"),der=el("span","der");der.append(el("small",null,"hace "+hacen(Date.now()-c.ult)));
     if(c.sin)der.append(el("span","num",c.nuevos||"•"));
     d.append(el("strong",null,c.n),der);
-    b.append(d,el("span","ult",texto(c.m[c.m.length-1])),chip(c));return b}));
+    b.append(d,el("span","ult",texto(c.m[c.m.length-1])),chip(c));
+    if(c.vuelve)b.append(el("span","tg","⏰ "+hora(c.vuelve)));return b}));
   if(!ver.length)$("lista").append(el("p",null," No hay chats acá."));
   const c=chats.find(x=>x.tel==sel);
   if(!c){$("cab").replaceChildren(el("span",null,"Elegí un chat"));$("msgs").replaceChildren();return}
   const info=el("div");info.append(el("strong",null,c.n),el("br"),el("small",null,"+"+c.tel),el("br"),chip(c));
+  if(c.vuelve)info.append(el("span","tg","⏰ Vuelve "+hora(c.vuelve)));
   const volver=boton("← Volver",()=>document.body.classList.remove("ver"));volver.id="volver";
   const acc=el("div","acc");
-  acc.append(volver,boton(c.sin?"Marcar atendido":"Marcar como no leído",()=>marcar(c,!c.sin),c.sin?"pri":"gris"));
+  acc.append(volver,boton(c.sin?"Marcar atendido":"Marcar como no leído",()=>{if(c.sin){elegir=elegir==c.tel?null:c.tel;pintar()}else marcar(c,true)},c.sin?"pri":"gris"));
+  if(c.sin&&elegir==c.tel){
+    const op=el("div","acc");op.id="posponer";op.append(el("small",null,"¿Volver a avisarte?"));
+    op.append(...POSPONER.map(([t,f])=>boton(t,()=>marcar(c,false,f()))));acc.append(op);
+  }
   $("cab").replaceChildren(info,acc);
   const caja=$("msgs"),abajo=caja.scrollHeight-caja.scrollTop-caja.clientHeight<60;
   caja.replaceChildren(...c.m.map(m=>{
@@ -135,16 +147,16 @@ function pintar(){
   if(abajo)caja.scrollTop=1e7;
 }
 
-async function marcar(c,sinAtender){
-  c.sin=sinAtender;pintar(); // el botón cambia al instante
-  const{error}=await sb.from("chat_estado").upsert({telefono:c.tel,sin_atender:sinAtender,hasta:c.m[c.m.length-1].fecha,updated_at:new Date().toISOString()});
+async function marcar(c,sinAtender,volver=null){
+  elegir=null;c.sin=sinAtender;c.vuelve=volver?volver.getTime():0;pintar(); // el botón cambia al instante
+  const{error}=await sb.from("chat_estado").upsert({telefono:c.tel,sin_atender:sinAtender,hasta:c.m[c.m.length-1].fecha,volver:volver&&volver.toISOString(),updated_at:new Date().toISOString()});
   if(error){$("estado").textContent="No se pudo guardar la marca. Probá de nuevo.";return}
   cargar();
 }
 async function cargar(){
   const{data,error}=await sb.from("chat_mensajes").select("telefono,nombre,direccion,tipo,texto,fecha").order("fecha",{ascending:false}).limit(1000);
   if(error){$("estado").textContent="No se pudo actualizar. Si sigue, tocá Salir y entrá de nuevo.";return}
-  const e=await sb.from("chat_estado").select("telefono,sin_atender,hasta");
+  const e=await sb.from("chat_estado").select("telefono,sin_atender,hasta,volver");
   if(!e.error)marcas=new Map(e.data.map(x=>[x.telefono,x]));
   chats=armar(data);$("estado").textContent="Actualizado "+hora(Date.now());pintar();
 }
