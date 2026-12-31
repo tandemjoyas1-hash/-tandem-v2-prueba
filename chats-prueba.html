@@ -140,6 +140,7 @@ function pintarLista(){
     b.setAttribute("aria-current",C[sel]==ch);
     const d=el("div");d.append(el("strong",null,ch.n),el("small",null,"hace "+hacen(Date.now()-ch.ult)));
     b.append(d,el("span","ult",resumen(ch)),chip(ch));
+    if(ch.por)b.append(el("span","tg","👤 "+ch.por));
     ch.tags.forEach(t=>b.append(el("span","tg",t)));
     return b}));
   if(!ver.length)$("lista").append(el("p",null," No hay chats acá."));
