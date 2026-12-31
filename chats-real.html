@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src https://vbkpczhbudktbkclqncy.supabase.co; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src https://vbkpczhbudktbkclqncy.supabase.co; img-src data: https://vbkpczhbudktbkclqncy.supabase.co; form-action 'none'; base-uri 'none'">
 <title>Chats · Tándem (prueba)</title>
 <style>
 :root{--k:1;--bg:#efeae2;--card:#fff;--ink:#111b21;--mute:#54656f;--line:#d9dee0;--acc:#008069;--pend:#b4531c;--me:#d9fdd3}
@@ -56,6 +56,7 @@ form{display:flex;gap:8px;padding:8px 14px calc(8px + env(safe-area-inset-bottom
 <style>
 button.gris{background:var(--line)}
 #resp{flex-wrap:wrap;align-items:flex-end;border-top:1px solid var(--line)}#txt{flex:1;min-width:0;font-family:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 11px;resize:vertical;max-height:40vh}#fallo{width:100%;color:var(--pend)}
+#previa{width:100%;display:flex;gap:8px;align-items:center}#mini{max-height:90px;max-width:40%;border-radius:8px}
 #posponer{width:100%;align-items:center}
 #entrar{margin:auto;width:min(92vw,340px);background:var(--card);padding:18px;border-radius:12px;display:flex;flex-direction:column;gap:10px}
 #nota{padding:10px 14px;background:var(--card);border-top:1px solid var(--line);color:var(--mute)}
@@ -76,7 +77,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 </div>
 <main>
   <aside><nav id="filtros"></nav><div id="lista" style="flex:1"></div><div id="pie"><button type="button" id="letra"></button></div></aside>
-  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
+  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><div id="previa" hidden><img id="mini" alt="Foto a enviar"><button type="button" id="quitar">Quitar foto</button></div><input type="file" id="archivo" accept="image/*" hidden><button type="button" id="adjuntar" title="Adjuntar foto" aria-label="Adjuntar foto">📷</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -86,7 +87,7 @@ const sb=window.supabase.createClient(URL_SB,"sb_publishable_wpv2kS2qMJFBhEOlGrW
 const DIA=864e5;
 const TIPOS={image:"📷 Foto",video:"🎥 Video",audio:"🎤 Audio",document:"📄 Archivo",sticker:"Sticker",location:"📍 Ubicación",contacts:"👤 Contacto"};
 let marcas=new Map(),chats=[],sel=null,filtro="sin",elegir=null,reloj,escribiendo=null,enviando=false;
-const borradores=new Map();
+const borradores=new Map(),fotos=new Map(),enlaces=new Map(); // foto elegida por chat y enlaces firmados
 const $=id=>document.getElementById(id);
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
 function boton(txt,fn,cls){const b=el("button",cls,txt);b.type="button";b.onclick=fn;return b}
@@ -132,7 +133,7 @@ function pintar(){
   if(!ver.length)$("lista").append(el("p",null," No hay chats acá."));
   const c=chats.find(x=>x.tel==sel);
   $("resp").hidden=!c||c.queda<=0;$("nota").hidden=!c||c.queda>0;
-  if(escribiendo!==sel){escribiendo=sel;$("txt").value=borradores.get(sel)||"";$("fallo").textContent=""}
+  if(escribiendo!==sel){escribiendo=sel;$("txt").value=borradores.get(sel)||"";$("fallo").textContent="";previa()}
   if(!c){$("cab").replaceChildren(el("span",null,"Elegí un chat"));$("msgs").replaceChildren();return}
   const info=el("div");info.append(el("strong",null,c.n),el("br"),el("small",null,"+"+c.tel),el("br"),chip(c));
   if(c.vuelve)info.append(el("span","tg","⏰ Vuelve "+hora(c.vuelve)));
@@ -147,7 +148,11 @@ function pintar(){
   const caja=$("msgs"),abajo=caja.scrollHeight-caja.scrollTop-caja.clientHeight<60;
   caja.replaceChildren(...c.m.map(m=>{
     const d=el("div","m"+(m.direccion=="saliente"?" yo":""));
-    d.append(el("small",null,(m.direccion=="saliente"?"Tándem":c.n)+" · "+hora(m.fecha)),el("span",null,texto(m)));return d}));
+    d.append(el("small",null,(m.direccion=="saliente"?"Tándem":c.n)+" · "+hora(m.fecha)));
+    const url=enlaces.get(m.media_id);
+    if(url){const i=el("img");i.src=url;i.alt="Foto";i.onload=()=>{if(abajo)caja.scrollTop=1e7};d.append(i);if(m.texto)d.append(el("span",null,m.texto))}
+    else d.append(el("span",null,texto(m)));
+    return d}));
   if(abajo)caja.scrollTop=1e7;
 }
 
@@ -159,30 +164,48 @@ async function marcar(c,sinAtender,volver=null){
 }
 async function enviar(e){
   e.preventDefault();
-  const tel=sel,texto=$("txt").value.trim();if(!texto||!tel||enviando)return;
+  const tel=sel,texto=$("txt").value.trim(),foto=fotos.get(tel);if((!texto&&!foto)||!tel||enviando)return;
   enviando=true;$("enviar").disabled=true;$("enviar").textContent="Enviando…";$("fallo").textContent="";
   let falla="";
   try{
-    const{error}=await sb.functions.invoke("chats-enviar",{body:{telefono:tel,texto}});
+    const{error}=await sb.functions.invoke("chats-enviar",{body:{telefono:tel,texto,imagen:foto?foto.split(",")[1]:undefined}});
     if(error){falla="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar.";try{falla=(await error.context.json()).error||falla}catch(x){}}
   }catch(x){falla="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar."}
   enviando=false;$("enviar").disabled=false;$("enviar").textContent="Enviar";
   if(falla){if(sel==tel)$("fallo").textContent=falla;return}
-  borradores.delete(tel);if(sel==tel)$("txt").value="";
+  borradores.delete(tel);fotos.delete(tel);if(sel==tel){$("txt").value="";previa()}
   await cargar();$("msgs").scrollTop=1e7;
 }
+function previa(){const f=fotos.get(sel);$("previa").hidden=!f;if(f)$("mini").src=f;else $("mini").removeAttribute("src")}
+// La foto se achica antes de mandarla (WhatsApp acepta hasta 5 MB)
+function elegirFoto(a){
+  const tel=sel;if(!a||!tel)return;
+  const lector=new FileReader();lector.onload=()=>{const i=new Image();
+    i.onload=()=>{const k=Math.min(1,1600/Math.max(i.width,i.height)),c=el("canvas");c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);
+      const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);
+      fotos.set(tel,c.toDataURL("image/jpeg",.85));$("fallo").textContent="";previa()};
+    i.onerror=()=>$("fallo").textContent="Ese archivo no es una foto que se pueda mandar.";i.src=lector.result};
+  lector.readAsDataURL(a);
+}
+$("adjuntar").onclick=()=>$("archivo").click();
+$("archivo").onchange=()=>{elegirFoto($("archivo").files[0]);$("archivo").value=""};
+$("quitar").onclick=()=>{fotos.delete(sel);previa()};
+$("txt").onpaste=e=>{const a=[...e.clipboardData.files].find(f=>f.type.startsWith("image/"));if(a){e.preventDefault();elegirFoto(a)}};
 $("resp").onsubmit=enviar;
 $("txt").oninput=()=>borradores.set(sel,$("txt").value);
 $("txt").onkeydown=e=>{if(e.key=="Enter"&&!e.shiftKey&&matchMedia("(pointer:fine)").matches)enviar(e)}; // en la compu Enter envía
 async function cargar(){
-  const{data,error}=await sb.from("chat_mensajes").select("telefono,nombre,direccion,tipo,texto,fecha").order("fecha",{ascending:false}).limit(1000);
+  const{data,error}=await sb.from("chat_mensajes").select("telefono,nombre,direccion,tipo,texto,fecha,media_id").order("fecha",{ascending:false}).limit(1000);
   if(error){$("estado").textContent="No se pudo actualizar. Si sigue, tocá Salir y entrá de nuevo.";return}
   const e=await sb.from("chat_estado").select("telefono,sin_atender,hasta,volver");
   if(!e.error)marcas=new Map(e.data.map(x=>[x.telefono,x]));
+  const faltan=data.map(m=>m.media_id).filter(x=>x&&x.startsWith("chat:")&&!enlaces.has(x));
+  if(faltan.length){const f=await sb.storage.from("chat-fotos").createSignedUrls(faltan.map(x=>x.slice(5)),43200);
+    (f.data||[]).forEach(x=>{if(x.signedUrl)enlaces.set("chat:"+x.path,x.signedUrl)})}
   chats=armar(data);$("estado").textContent="Actualizado "+hora(Date.now());pintar();
 }
 function adentro(){document.body.classList.add("dentro");cargar();clearInterval(reloj);reloj=setInterval(cargar,10000)}
-async function salir(){clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
+async function salir(){clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();enlaces.clear();$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
 async function entrar(){
   const pin=$("pin").value.trim();$("error").textContent="Verificando...";
   try{
