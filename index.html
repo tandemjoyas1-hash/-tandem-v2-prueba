@@ -7940,12 +7940,10 @@ async function cargarCajaDelDia() {
       `;
       }).join('');
 
-  // Las vendedoras no ven totales: solo los movimientos en efectivo y el cierre de caja.
+  // Las vendedoras ven todos los movimientos, pero no los totales de ventas.
   const verTodo = usuarioActual && usuarioActual.rol === 'ADMIN' && !location.search.includes('vista=chicas');
-  const movsVisibles = verTodo ? movimientos : movimientos.filter(m => m.medio_pago === 'EFECTIVO');
-  window._movimientosCajaActual = movsVisibles;
-  let { lista: filasMovimientos, tabla: tablaCaja } = renderFilasMovimientosCD(movsVisibles, cierresDelDia);
-  if (movsVisibles.length === 0) filasMovimientos = `<div class="vacio">Sin movimientos en efectivo</div>`;
+  window._movimientosCajaActual = movimientos;
+  const { lista: filasMovimientos, tabla: tablaCaja } = renderFilasMovimientosCD(movimientos, cierresDelDia);
 
   window._efectivoNetoHoyActual = efectivoNetoHoy;
   window._fechaCajaActual = fecha;
@@ -8059,7 +8057,7 @@ async function cargarCajaDelDia() {
     <label style="margin-top:16px;">🔎 Buscar por nombre de cliente</label>
     <input type="text" id="cd-buscar" placeholder="Escribí el nombre..." oninput="filtrarCajaDelDia()">
 
-    <label id="cd-contador" style="margin-top:16px;">Movimientos (${movsVisibles.length})</label>
+    <label id="cd-contador" style="margin-top:16px;">Movimientos (${movimientos.length})</label>
     <div class="lista-movil-caja" id="cd-lista-movimientos">${filasMovimientos}</div>
     <div id="cd-tabla-movimientos">${tablaCaja}</div>
 
