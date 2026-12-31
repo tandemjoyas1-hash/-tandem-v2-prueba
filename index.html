@@ -7843,7 +7843,7 @@ async function cargarChequeoDelDia(fecha, modo) {
     : `<div class="msg msg-error" style="font-weight:700;">⚠️ Hay ${items.length - okCount} punto(s) para revisar.</div>`;
 
   let totalesHtml = '';
-  if (modo === 'hoy') {
+  if (modo === 'hoy' && usuarioActual && usuarioActual.rol === 'ADMIN') {
     const { data: movsHoy } = await sb.from('movimientos_caja').select('ingresa_egresa, monto').eq('fecha', fecha);
     const totalIngresa = (movsHoy || []).filter(m => m.ingresa_egresa === 'INGRESA').reduce((a, m) => a + Number(m.monto || 0), 0);
     const totalEgresa = (movsHoy || []).filter(m => m.ingresa_egresa === 'EGRESA').reduce((a, m) => a + Number(m.monto || 0), 0);
@@ -7941,8 +7941,12 @@ async function cargarCajaDelDia() {
       `;
       }).join('');
 
-  window._movimientosCajaActual = movimientos;
-  const { lista: filasMovimientos, tabla: tablaCaja } = renderFilasMovimientosCD(movimientos, cierresDelDia);
+  // Las vendedoras no ven totales: solo los movimientos en efectivo y el cierre de caja.
+  const verTodo = usuarioActual && usuarioActual.rol === 'ADMIN' && !location.search.includes('vista=chicas');
+  const movsVisibles = verTodo ? movimientos : movimientos.filter(m => m.medio_pago === 'EFECTIVO');
+  window._movimientosCajaActual = movsVisibles;
+  let { lista: filasMovimientos, tabla: tablaCaja } = renderFilasMovimientosCD(movsVisibles, cierresDelDia);
+  if (movsVisibles.length === 0) filasMovimientos = `<div class="vacio">Sin movimientos en efectivo</div>`;
 
   window._efectivoNetoHoyActual = efectivoNetoHoy;
   window._fechaCajaActual = fecha;
@@ -7980,7 +7984,7 @@ async function cargarCajaDelDia() {
       </div>`;
   }).join('');
 
-  resBox.innerHTML = `
+  const resumenHtml = !verTodo ? '' : `
     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
       <div class="lista-sobre" style="text-align:center; padding:12px;">
         <div style="font-size:11px; color:#8a8378; margin-bottom:4px;">Total de ingresos hoy</div>
@@ -8026,11 +8030,14 @@ async function cargarCajaDelDia() {
 
     <label style="margin-top:16px;">Por medio de pago (ya descontando gastos/retiros de ese medio)</label>
     <div class="lista-sobre">${filasMedios}</div>
+  `;
 
+  resBox.innerHTML = `
+    ${resumenHtml}
     <label style="margin-top:16px;">🔎 Buscar por nombre de cliente</label>
     <input type="text" id="cd-buscar" placeholder="Escribí el nombre..." oninput="filtrarCajaDelDia()">
 
-    <label id="cd-contador" style="margin-top:16px;">Movimientos (${movimientos.length})</label>
+    <label id="cd-contador" style="margin-top:16px;">Movimientos (${movsVisibles.length})</label>
     <div class="lista-movil-caja" id="cd-lista-movimientos">${filasMovimientos}</div>
     <div id="cd-tabla-movimientos">${tablaCaja}</div>
 
