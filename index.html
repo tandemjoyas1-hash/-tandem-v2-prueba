@@ -8617,6 +8617,64 @@ function pfNombreMes(ym) {
   return new Date(a, m - 1, 1).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
 }
 
+// PRUEBA: comprobantes de pago. No guarda nada en la base: se borra al recargar.
+const CP_RUBROS = {
+  'Alquiler y expensas': ['Alquiler', 'Expensas'],
+  'Impuestos': ['Autónomos', 'Comercio e Industria', 'IVA'],
+  'Servicios': ['Contador'],
+  'Mercadería y metales': ['Granalla', 'Oro'],
+  'Sindicatos': [],
+  'Otros': []
+};
+const _cpLista = [];
+let _cpArchivo = null;
+function cpMostrar(cuerpo, esAdmin) {
+  if (!cuerpo.isConnected) return;
+  let box = document.getElementById('cp-box');
+  if (!box) { box = document.createElement('div'); box.id = 'cp-box'; cuerpo.prepend(box); }
+  _cpArchivo = null;
+  box.innerHTML = `<div style="border:2px solid #d4af6a; border-radius:10px; padding:10px; margin-bottom:14px;">
+    <b>🧾 Comprobantes (PRUEBA, no se guarda)</b>
+    <label>Rubro</label><select id="cp-rubro" onchange="cpItems()">${Object.keys(CP_RUBROS).map(r => `<option>${r}</option>`).join('')}</select>
+    <label>Ítem</label><select id="cp-item"></select>
+    <button type="button" class="btn btn-outline" onclick="cpNuevoItem()">➕ Agregar ítem</button>
+    <label>Monto</label><input type="number" id="cp-monto" inputmode="numeric">
+    <label>Comprobante (foto o PDF)</label><input type="file" accept="image/*,application/pdf" onchange="cpArchivo(this.files[0])">
+    <input type="text" id="cp-pegar" placeholder="O tocá acá y pegá la imagen (Ctrl+V)">
+    <div id="cp-nombre" class="sub"></div>
+    <button type="button" class="btn btn-oro" onclick="cpGuardar(${esAdmin})">Guardar</button>
+    <div id="cp-lista"></div></div>`;
+  document.getElementById('cp-pegar').addEventListener('paste', e => {
+    const f = [...e.clipboardData.files][0];
+    if (f) { e.preventDefault(); cpArchivo(f); }
+  });
+  cpItems(); cpListar(esAdmin);
+}
+function cpItems() {
+  document.getElementById('cp-item').innerHTML = CP_RUBROS[document.getElementById('cp-rubro').value].map(i => `<option>${esc(i)}</option>`).join('');
+}
+function cpNuevoItem() {
+  const n = (prompt('Nombre del ítem nuevo') || '').trim();
+  if (!n) return;
+  CP_RUBROS[document.getElementById('cp-rubro').value].push(n);
+  cpItems(); document.getElementById('cp-item').value = n;
+}
+function cpArchivo(f) {
+  _cpArchivo = f || null;
+  document.getElementById('cp-nombre').textContent = f ? '📎 ' + (f.name || 'imagen pegada') : '';
+}
+function cpGuardar(esAdmin) {
+  const item = document.getElementById('cp-item').value;
+  if (!item || !_cpArchivo) { alert('Elegí un ítem y cargá el comprobante.'); return; }
+  _cpLista.unshift({ item, monto: Number(document.getElementById('cp-monto').value) || 0, url: URL.createObjectURL(_cpArchivo), fecha: fechaCortaAR(fechaHoyISO()) });
+  cpArchivo(null); document.getElementById('cp-monto').value = '';
+  cpListar(esAdmin);
+}
+function cpListar(esAdmin) {
+  document.getElementById('cp-lista').innerHTML = _cpLista.map(c => `<div style="border-top:1px solid #eee; padding:6px 0;">${esc(c.item)} · ${c.fecha}${esAdmin ? ' · ' + pfPlata(c.monto) + ' · <a href="' + c.url + '" target="_blank">ver</a>' : ''}</div>`).join('');
+}
+Object.assign(window, { cpItems, cpNuevoItem, cpArchivo, cpGuardar });
+
 function pfMoverMes(delta) {
   const [a, m] = _pfMes.split('-').map(Number);
   const d = new Date(a, m - 1 + delta, 1);
@@ -8664,7 +8722,7 @@ const PF_ESTILO = {
 
 async function pantallaPagosFijos(mantenerMes) {
   if (!usuarioActual) return;
-  const esAdmin = usuarioActual.rol === 'ADMIN';
+  const esAdmin = usuarioActual.rol === 'ADMIN' && !location.search.includes('vista=chicas');
   if (!mantenerMes || !_pfMes) _pfMes = mesActualISO();
   render(`<div class="card"><h2>💸 Pagos del mes</h2><div id="pf-cuerpo">Cargando...</div></div>`);
   const ym = _pfMes;
@@ -8706,7 +8764,7 @@ async function pantallaPagosFijos(mantenerMes) {
           <span style="font-size:12px; color:${est.color}; white-space:nowrap;">${est.txt}</span>
         </div>
         <div style="font-size:12px; color:#777; margin:2px 0;">${c.dia_vencimiento ? 'Vence ~ día ' + c.dia_vencimiento : 'Sin día fijo'}${c.medio_habitual ? ' · ' + esc(c.medio_habitual) : ''}</div>
-        ${p ? `<div style="font-size:14px; margin-top:4px;">${pfPlata(p.monto)} · pagado el ${esc(fechaCortaAR(p.fecha_pago))}${p.pagado_por ? ' · ' + esc(PF_QUIEN_TXT[p.pagado_por] || p.pagado_por) : ''}${p.cargado_por ? ' · anotó ' + esc(p.cargado_por) : ''}${p.en_caja ? ' · ya en caja' : ''}${p.nota ? '<br><span style="font-size:12px; color:#777;">📝 ' + esc(p.nota) + '</span>' : ''}</div>` : ''}
+        ${p ? `<div style="font-size:14px; margin-top:4px;">${esAdmin ? pfPlata(p.monto) + ' · ' : ''}pagado el ${esc(fechaCortaAR(p.fecha_pago))}${p.pagado_por ? ' · ' + esc(PF_QUIEN_TXT[p.pagado_por] || p.pagado_por) : ''}${p.cargado_por ? ' · anotó ' + esc(p.cargado_por) : ''}${p.en_caja ? ' · ya en caja' : ''}${p.nota ? '<br><span style="font-size:12px; color:#777;">📝 ' + esc(p.nota) + '</span>' : ''}</div>` : ''}
         <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
           ${(!p || esAdmin) ? `<button type="button" class="btn ${p ? 'btn-outline' : 'btn-oro'}" style="margin:0;" onclick="pfAbrirForm(${c.id})">${p ? '✏️ Editar' : '💰 Registrar pago'}</button>` : ''}
           ${p && esAdmin ? `<button type="button" class="btn btn-outline" style="margin:0;" onclick="pfDeshacer(${c.id})">↩️ Deshacer</button>` : ''}
@@ -8716,6 +8774,7 @@ async function pantallaPagosFijos(mantenerMes) {
       </div>`;
   }).join('');
 
+  setTimeout(() => cpMostrar(cuerpo, esAdmin), 0);
   cuerpo.innerHTML = `
     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
       <button type="button" class="btn btn-outline" style="margin:0;" onclick="pfMoverMes(-1)">◀</button>
