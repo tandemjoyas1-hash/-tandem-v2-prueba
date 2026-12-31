@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src https://vbkpczhbudktbkclqncy.supabase.co; form-action 'none'; base-uri 'none'">
+<title>Chats · Tándem (prueba)</title>
+<style>
+:root{--k:1;--bg:#efeae2;--card:#fff;--ink:#111b21;--mute:#54656f;--line:#d9dee0;--acc:#008069;--pend:#b4531c;--me:#d9fdd3}
+@media (prefers-color-scheme:dark){:root{--bg:#0b141a;--card:#202c33;--ink:#e9edef;--mute:#8696a0;--line:#2f3b43;--acc:#00a884;--pend:#f09a63;--me:#005c4b;color-scheme:dark}}
+:root.grande{--k:1.15}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:calc(16.5px*var(--k))/1.4 system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 11px}
+input,select{font-size:calc(17.5px*var(--k))}
+button{cursor:pointer}button.pri{background:#008069;border-color:#008069;color:#fff}
+:disabled{opacity:.55;cursor:not-allowed}
+small{color:var(--mute)}
+#prueba{background:#ffd54a;color:#111;font-size:calc(14.5px*var(--k));font-weight:700;text-align:center;padding:4px 8px}
+header{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 14px;background:#008069;color:#fff}
+header h1{font-size:calc(18.5px*var(--k));margin:0}header small{color:#d8f0ea}
+header select{flex:none;background:#fff;color:#111b21;font-size:calc(12.5px*var(--k));padding:2px 2px}
+header>div{min-width:0}@media(max-width:700px){header{padding:8px 10px}header h1{font-size:calc(16.5px*var(--k))}#globo{margin-left:4px}}
+#globo{display:inline-block;background:#d93025;color:#fff;border-radius:20px;font-size:calc(13px*var(--k));min-width:20px;text-align:center;padding:0 6px;margin-left:6px}
+main{flex:1;min-height:0;display:grid;grid-template-columns:400px 1fr}
+aside,section{min-height:0;display:flex;flex-direction:column}
+aside{border-right:1px solid var(--line);background:var(--card)}
+nav{display:flex;gap:6px;padding:8px;flex-wrap:wrap}nav button,nav select{padding:4px 9px;font-size:calc(14.5px*var(--k))}
+[aria-pressed=true]{border-color:var(--acc);color:var(--acc);font-weight:700}
+#lista{overflow:auto}
+.it{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-left:4px solid transparent;border-radius:0}
+.it.sin{border-left-color:var(--pend);font-weight:600}.it[aria-current=true]{background:var(--bg)}
+.it div{display:flex;justify-content:space-between;gap:8px}
+.it .der{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.num{background:#25d366;color:#0b141a;border-radius:20px;min-width:1.6em;line-height:1.6em;padding:0 6px;text-align:center;font-size:calc(13px*var(--k));font-weight:700}
+.it .ult{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;color:var(--mute)}
+.w{display:inline-block;font-size:calc(13px*var(--k));font-weight:700;border-radius:20px;padding:1px 8px;margin:4px 4px 0 0;background:#25d366;color:#0b141a}
+.w.off{background:var(--line);color:var(--mute)}
+.tg{display:inline-block;font-size:calc(13px*var(--k));font-weight:400;border:1px solid var(--line);border-radius:20px;padding:0 8px;margin:4px 4px 0 0;color:var(--mute)}
+#cab{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:8px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+#cab .acc{display:flex;gap:6px;flex-wrap:wrap}#cab button{font-size:calc(14.5px*var(--k));padding:5px 10px}
+#tags{display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px;background:var(--card);border-bottom:1px solid var(--line)}#tags button{font-size:calc(14.5px*var(--k));padding:3px 10px;border-radius:20px}
+#msgs{flex:1;min-height:0;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:80%;padding:7px 11px;border-radius:12px;background:var(--card);align-self:flex-start;flex:none}.m.yo{align-self:flex-end;background:var(--me)}.m small{display:block;font-size:calc(13px*var(--k))}
+.m span{white-space:pre-wrap;overflow-wrap:anywhere}.m img{display:block;max-width:100%;max-height:240px;border-radius:8px}.m a{color:var(--acc);overflow-wrap:anywhere}
+form{display:flex;gap:8px;padding:8px 14px calc(8px + env(safe-area-inset-bottom));background:var(--card)}form input[type=text]{flex:1;min-width:0}
+#plantilla{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;background:var(--card);border-top:1px solid var(--line)}#plantilla span{flex:1 1 220px}
+#aviso{position:fixed;top:40px;left:50%;transform:translateX(-50%);width:min(92vw,420px);background:#111b21;color:#fff;border-radius:12px;padding:10px 14px;box-shadow:0 6px 20px #0006;z-index:5}
+#pie{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border-top:1px solid var(--line);font-size:calc(14.5px*var(--k))}#pie button,#pie select{font-size:calc(14.5px*var(--k));padding:4px 8px}
+#volver{display:none}
+@media(max-width:700px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}section{display:none}body.ver aside{display:none}body.ver section{display:flex}body.ver header{display:none}#volver{display:inline-block}}
+@media(max-width:700px){#prueba{font-size:calc(13px*var(--k))}body.ver #cab{gap:4px;padding:6px 10px}#cab button{font-size:calc(14.5px*var(--k));padding:4px 8px}#cab br:first-of-type+small{margin-right:6px}#cab br:last-of-type{display:none}#plantilla{padding:6px 10px;gap:4px}#pie{padding:4px 8px}}
+</style>
+<style>
+#entrar{margin:auto;width:min(92vw,340px);background:var(--card);padding:18px;border-radius:12px;display:flex;flex-direction:column;gap:10px}
+#nota{padding:10px 14px;background:var(--card);border-top:1px solid var(--line);color:var(--mute)}
+body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Tándem · Chats<span id="globo" hidden></span> <small>(prueba, solo lectura)</small></h1><small id="estado"></small></div>
+  <button type="button" id="salir" style="flex:none;background:#fff;color:#111b21">Salir</button>
+</header>
+<div id="entrar">
+  <strong>Solo administradores</strong>
+  <label>¿Quién sos? <select id="usuario" style="width:100%"></select></label>
+  <label>Tu PIN <input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" style="width:100%"></label>
+  <button type="button" class="pri" id="ok">Entrar</button>
+  <div id="error" role="alert"></div>
+</div>
+<main>
+  <aside><nav id="filtros"></nav><div id="lista" style="flex:1"></div><div id="pie"><button type="button" id="letra"></button></div></aside>
+  <section><div id="cab"></div><div id="msgs"></div><div id="nota">Todavía no se contesta desde acá. Contestá desde WhatsApp.</div></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+"use strict";
+const URL_SB="https://vbkpczhbudktbkclqncy.supabase.co";
+const sb=window.supabase.createClient(URL_SB,"sb_publishable_wpv2kS2qMJFBhEOlGrWg3g_FWt8IFZn",{db:{schema:"tandem"},auth:{storageKey:"tandemChats"}});
+const DIA=864e5;
+const TIPOS={image:"📷 Foto",video:"🎥 Video",audio:"🎤 Audio",document:"📄 Archivo",sticker:"Sticker",location:"📍 Ubicación",contacts:"👤 Contacto"};
+let chats=[],sel=null,filtro="sin",reloj;
+const $=id=>document.getElementById(id);
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+function boton(txt,fn,cls){const b=el("button",cls,txt);b.type="button";b.onclick=fn;return b}
+function hacen(ms){const m=Math.max(0,Math.floor(ms/60000));return m<60?m+" min":m<1440?Math.floor(m/60)+" h":Math.floor(m/1440)+" d"}
+const hora=t=>new Date(t).toLocaleString("es-AR",{timeZone:"America/Argentina/Cordoba",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+const texto=m=>m.tipo=="text"||m.tipo=="button"||m.tipo=="interactive"||m.tipo=="reaction"?m.texto||"":(TIPOS[m.tipo]||"Mensaje ("+m.tipo+")")+(m.texto?": "+m.texto:"");
+
+function armar(filas){
+  const por=new Map();
+  for(const m of filas.slice().reverse()){
+    let c=por.get(m.telefono);if(!c)por.set(m.telefono,c={tel:m.telefono,n:"+"+m.telefono,m:[]});
+    if(m.nombre)c.n=m.nombre;c.m.push(m);
+  }
+  for(const c of por.values()){
+    const ult=c.m[c.m.length-1];c.ult=Date.parse(ult.fecha);c.sin=ult.direccion=="entrante";
+    const cli=c.m.filter(x=>x.direccion=="entrante").pop();
+    c.queda=cli?Date.parse(cli.fecha)+DIA-Date.now():0;
+    c.nuevos=0;while(c.nuevos<c.m.length&&c.m[c.m.length-1-c.nuevos].direccion=="entrante")c.nuevos++;
+  }
+  return [...por.values()].sort((a,b)=>b.ult-a.ult);
+}
+const chip=c=>el("span","w"+(c.queda>0?"":" off"),c.queda>0?"Activo · quedan "+hacen(c.queda):"Contestar desde WhatsApp");
+
+function pintar(){
+  const sin=chats.filter(c=>c.sin).length;
+  $("globo").hidden=!sin;$("globo").textContent=sin;
+  $("filtros").replaceChildren(...[["sin","Sin atender",sin],["ok","Atendidos",chats.length-sin],["","Todos",chats.length]].map(([k,t,n])=>{
+    const b=boton(t+" "+n,()=>{filtro=k;pintar()});b.setAttribute("aria-pressed",filtro==k);return b}));
+  const ver=chats.filter(c=>!filtro||(filtro=="sin")==c.sin);
+  $("lista").replaceChildren(...ver.map(c=>{
+    const b=boton(null,()=>{sel=c.tel;document.body.classList.add("ver");pintar();$("msgs").scrollTop=1e7},"it"+(c.sin?" sin":""));
+    b.setAttribute("aria-current",sel==c.tel);
+    const d=el("div"),der=el("span","der");der.append(el("small",null,"hace "+hacen(Date.now()-c.ult)));
+    if(c.sin)der.append(el("span","num",c.nuevos));
+    d.append(el("strong",null,c.n),der);
+    b.append(d,el("span","ult",texto(c.m[c.m.length-1])),chip(c));return b}));
+  if(!ver.length)$("lista").append(el("p",null," No hay chats acá."));
+  const c=chats.find(x=>x.tel==sel);
+  if(!c){$("cab").replaceChildren(el("span",null,"Elegí un chat"));$("msgs").replaceChildren();return}
+  const info=el("div");info.append(el("strong",null,c.n),el("br"),el("small",null,"+"+c.tel),el("br"),chip(c));
+  const volver=boton("← Volver",()=>document.body.classList.remove("ver"));volver.id="volver";
+  $("cab").replaceChildren(info,volver);
+  const caja=$("msgs"),abajo=caja.scrollHeight-caja.scrollTop-caja.clientHeight<60;
+  caja.replaceChildren(...c.m.map(m=>{
+    const d=el("div","m"+(m.direccion=="saliente"?" yo":""));
+    d.append(el("small",null,(m.direccion=="saliente"?"Tándem":c.n)+" · "+hora(m.fecha)),el("span",null,texto(m)));return d}));
+  if(abajo)caja.scrollTop=1e7;
+}
+
+async function cargar(){
+  const{data,error}=await sb.from("chat_mensajes").select("telefono,nombre,direccion,tipo,texto,fecha").order("fecha",{ascending:false}).limit(1000);
+  if(error){$("estado").textContent="No se pudo actualizar. Si sigue, tocá Salir y entrá de nuevo.";return}
+  chats=armar(data);$("estado").textContent="Actualizado "+hora(Date.now());pintar();
+}
+function adentro(){document.body.classList.add("dentro");cargar();clearInterval(reloj);reloj=setInterval(cargar,10000)}
+async function salir(){clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
+async function entrar(){
+  const pin=$("pin").value.trim();$("error").textContent="Verificando...";
+  try{
+    const r=await fetch(URL_SB+"/functions/v1/login-pin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({usuario_id:$("usuario").value,pin})});
+    const j=await r.json();
+    if(!r.ok){$("error").textContent=j.error||"PIN incorrecto.";return}
+    if(j.usuario.rol!="ADMIN"){$("error").textContent="Esta pantalla es solo para administradores.";return}
+    const{error}=await sb.auth.setSession({access_token:j.access_token,refresh_token:j.refresh_token});
+    if(error){$("error").textContent="No se pudo iniciar sesión.";return}
+    $("pin").value="";$("error").textContent="";adentro();
+  }catch(e){$("error").textContent="No se pudo conectar. Probá de nuevo."}
+}
+$("ok").onclick=entrar;$("pin").onkeydown=e=>{if(e.key=="Enter")entrar()};$("salir").onclick=salir;
+function letra(g){document.documentElement.classList.toggle("grande",g);$("letra").textContent=g?"Letra normal":"Letra grande";try{localStorage.setItem("chatsPruebaLetra",g?"1":"")}catch(e){}}
+let grande=false;try{grande=!!localStorage.getItem("chatsPruebaLetra")}catch(e){}
+letra(grande);$("letra").onclick=()=>letra(!document.documentElement.classList.contains("grande"));
+(async()=>{
+  const{data:{session}}=await sb.auth.getSession();
+  if(session){adentro();return}
+  const{data,error}=await sb.from("usuarios_publico").select("id,nombre");
+  if(error){$("error").textContent="No se pudo conectar.";return}
+  data.forEach(u=>$("usuario").append(new Option(u.nombre,u.id)));
+  const m=data.find(u=>/mauri/i.test(u.nombre));if(m)$("usuario").value=m.id;
+})();
+</script>
+</body>
+</html>
