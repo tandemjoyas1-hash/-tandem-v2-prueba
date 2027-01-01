@@ -94,7 +94,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
   <label>Grupo <select id="egrupo"><option>Saludos</option><option>Catálogos</option><option>Talles</option><option>Pagos y envíos</option><option>Otros</option></select></label>
   <label>Nombre <input id="etitulo" maxlength="60" placeholder="Ej: Catálogo anillos"></label>
   <label>Texto <textarea id="etexto" rows="6" maxlength="4000"></textarea></label>
-  <small>{saludo} se cambia solo por buen día, tardes o noches, y {nombre} por tu nombre.</small>
+  <small>{saludo} se cambia solo por buen día, tardes o noches, y {nombre} por tu nombre. Con una línea --- sale primero lo de arriba, después las fotos y al final lo de abajo.</small>
   <div id="eimgs"></div><input type="file" id="earchivo" accept="image/*" multiple hidden><button type="button" id="eagregar">🖼️ Agregar imágenes</button>
   <div id="efallo" role="alert"></div>
   <div class="fila"><button type="button" id="eborrar">Borrar</button><button type="button" id="ecancelar">Cancelar</button><button type="button" class="pri" id="eguardar">Guardar</button></div></dialog>
@@ -238,9 +238,11 @@ function enviar(e){
   if(aud){encolar(tel,{texto:"",audio:aud.datos},"🎤 Audio");sacarAudio(tel)} // el audio va solo: lo escrito queda para mandarlo aparte
   else if(pdf){encolar(tel,{texto,pdf:pdf.datos,nombre:pdf.nombre},"📄 "+pdf.nombre+(texto?"\n"+texto:""));pdfs.delete(tel);limpiarTexto()}
   else if(lista){
-    let pie=texto;
+    // Una línea con --- separa: saludo (mensaje aparte), fotos y texto final
+    const m=texto.match(/^([\s\S]*?)\n[ \t]*---[ \t]*(?:\n([\s\S]*))?$/),fin=m?(m[2]||"").trim():"";
+    let pie=m?"":texto;if(m&&m[1].trim())encolar(tel,{texto:m[1].trim()},m[1].trim());
     if(pie.length>1024){encolar(tel,{texto:pie},pie);pie=""}
-    lista.forEach((f,i)=>{const t=i?"":pie;encolar(tel,{texto:t,imagen:f.split(",")[1]},t,f)});fotos.delete(tel);limpiarTexto()}
+    lista.forEach((f,i)=>{const t=i?"":pie;encolar(tel,{texto:t,imagen:f.split(",")[1]},t,f)});fotos.delete(tel);if(fin)encolar(tel,{texto:fin},fin);limpiarTexto()}
   else{encolar(tel,{texto},texto);limpiarTexto()}
   previa();pintar();$("msgs").scrollTop=1e7;
 }
