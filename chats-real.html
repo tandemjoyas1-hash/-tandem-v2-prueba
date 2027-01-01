@@ -66,6 +66,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 .vent>*{flex:none}.vent label{display:block}.vent input:not([type=file]),.vent select,.vent textarea{display:block;width:100%;box-sizing:border-box;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px}
 .fila{display:flex;gap:8px;justify-content:space-between;align-items:center}.vent h3{margin:10px 0 4px;color:var(--mute);font-size:calc(14.5px*var(--k))}#rlista .fila{margin-bottom:6px}.usar{flex:1;min-width:0;text-align:left}.usar small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
 #eimgs{display:flex;flex-wrap:wrap;gap:8px}.mini{display:flex;flex-direction:column;gap:4px;align-items:center}.mini img{height:80px;max-width:120px;object-fit:cover;border-radius:8px}#efallo{color:var(--pend)}
+#vaciar{order:-3;margin-left:auto;flex-basis:100%}#resp:has(#txt:placeholder-shown):has(#previa[hidden]) #vaciar{display:none}
 @media(max-width:700px){#previa{order:-2}#txt{order:-1;flex-basis:100%}#enviar{margin-left:auto}}
 .m.espera{opacity:.65}.m.mal{border:2px solid var(--pend)}.m.mal small{color:var(--pend)}.m.mal .fila button{display:inline-block}
 .anuncio{display:flex;flex-direction:column;gap:2px;border-left:3px solid var(--acc);padding:2px 8px;margin:2px 0 6px}
@@ -86,7 +87,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 </div>
 <main>
   <aside><nav id="filtros"></nav><div id="lista" style="flex:1"></div><div id="pie"><button type="button" id="letra"></button><button type="button" id="misresp">⚡ Mis respuestas</button></div></aside>
-  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><div id="previa" hidden><img id="mini" alt="Foto a enviar"><span id="cuantas"></span><span id="nombrepdf"></span><audio id="oir" controls></audio><button type="button" id="quitar">Quitar</button></div><input type="file" id="archivo" accept="image/*,application/pdf" hidden><button type="button" id="adjuntar" title="Adjuntar foto o PDF" aria-label="Adjuntar foto o PDF">📎</button><button type="button" id="grabar" title="Grabar audio" aria-label="Grabar audio">🎤</button><button type="button" id="rayo" title="Respuestas rápidas" aria-label="Respuestas rápidas">⚡</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
+  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><button type="button" id="vaciar">✕ Borrar todo</button><div id="previa" hidden><img id="mini" alt="Foto a enviar"><span id="cuantas"></span><span id="nombrepdf"></span><audio id="oir" controls></audio><button type="button" id="quitar">Quitar</button></div><input type="file" id="archivo" accept="image/*,application/pdf" hidden><button type="button" id="adjuntar" title="Adjuntar foto o PDF" aria-label="Adjuntar foto o PDF">📎</button><button type="button" id="grabar" title="Grabar audio" aria-label="Grabar audio">🎤</button><button type="button" id="rayo" title="Respuestas rápidas" aria-label="Respuestas rápidas">⚡</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <dialog id="rapidas" class="vent"><div class="fila"><strong>⚡ Respuestas rápidas</strong><button type="button" id="rcerrar">Cerrar</button></div><small id="rayuda"></small><div id="rlista"></div><button type="button" class="pri" id="nueva">+ Nueva respuesta</button></dialog>
@@ -444,6 +445,7 @@ async function grabar(){
 $("grabar").onclick=grabar;
 $("adjuntar").onclick=()=>$("archivo").click();
 $("archivo").onchange=()=>{elegirFoto($("archivo").files[0]);$("archivo").value=""};
+$("vaciar").onclick=()=>{$("txt").value="";borradores.delete(sel);fotos.delete(sel);pdfs.delete(sel);sacarAudio(sel);$("fallo").textContent="";previa()};
 $("quitar").onclick=()=>{fotos.delete(sel);pdfs.delete(sel);sacarAudio(sel);previa()};
 $("txt").onpaste=e=>{const a=[...e.clipboardData.files].find(f=>f.type.startsWith("image/"));if(a){e.preventDefault();elegirFoto(a)}};
 $("resp").onsubmit=enviar;
