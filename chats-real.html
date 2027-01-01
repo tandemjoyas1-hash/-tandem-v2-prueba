@@ -118,6 +118,13 @@ const texto=m=>m.tipo=="text"||m.tipo=="button"||m.tipo=="interactive"||m.tipo==
 function alAbrir(dias){const d=new Date();d.setDate(d.getDate()+dias);if(d.getDay()==0)d.setDate(d.getDate()+1);d.setHours(d.getDay()==6?10:9,d.getDay()==6?0:30,0,0);return d}
 const POSPONER=[["Sin recordatorio",()=>null],["En 2 horas",()=>new Date(Date.now()+72e5)],["Mañana",()=>alAbrir(1)],["En 3 días",()=>alAbrir(3)]];
 
+// Nombre del anuncio: el título si dice algo; si es genérico ("Chatear"), la primera línea del texto
+function nombreAnuncio(a){
+  const limpio=t=>(t||"").replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,"").trim();
+  let t=limpio(a.titulo);
+  if(!t||/^(chatear|chat|enviar mensaje|t[aá]ndem joyas)$/i.test(t))t=limpio((a.texto||"").split("\n").find(l=>limpio(l)))||t||"Sin nombre";
+  return t.length>60?t.slice(0,58).trim()+"…":t;
+}
 function armar(filas){
   const por=new Map();
   for(const m of filas.slice().reverse()){
@@ -148,7 +155,7 @@ function pintar(){
     if(c.sin)der.append(el("span","num",c.nuevos||"•"));
     d.append(el("strong",null,c.n),der);
     b.append(d,el("span","ult",texto(c.m[c.m.length-1])),chip(c));
-    if(c.vuelve)b.append(el("span","tg","⏰ "+hora(c.vuelve)));if(c.m.some(m=>m.anuncio))b.append(el("span","tg","📣 Anuncio"));if(cola.some(x=>x.tel==c.tel&&x.error))b.append(el("span","tg","⚠ No se envió"));return b}));
+    if(c.vuelve)b.append(el("span","tg","⏰ "+hora(c.vuelve)));const conAn=c.m.filter(m=>m.anuncio).pop();if(conAn)b.append(el("span","tg","📣 "+nombreAnuncio(conAn.anuncio)));if(cola.some(x=>x.tel==c.tel&&x.error))b.append(el("span","tg","⚠ No se envió"));return b}));
   if(!ver.length)$("lista").append(el("p",null," No hay chats acá."));
   const c=chats.find(x=>x.tel==sel);
   $("resp").hidden=!c||c.queda<=0;$("nota").hidden=!c||c.queda>0;
@@ -172,7 +179,7 @@ function pintar(){
     const d=el("div","m"+(m.direccion=="saliente"?" yo":""));
     d.append(el("small",null,(m.direccion=="saliente"?"Tándem":c.n)+" · "+hora(m.fecha)));
     const an=m.anuncio;
-    if(an){const caja2=el("div","anuncio");caja2.append(el("strong",null,"📣 Vino de un anuncio"),el("span",null,an.titulo||an.texto||""));
+    if(an){const caja2=el("div","anuncio");caja2.append(el("small",null,"📣 Vino del anuncio"),el("strong",null,nombreAnuncio(an)));
       if(/^https:\/\//.test(an.link||"")){const a=el("a",null,"Ver anuncio");a.href=an.link;a.target="_blank";a.rel="noopener noreferrer";caja2.append(a)}d.append(caja2)}
     const url=enlaces.get(m.media_id);
     if(url&&m.tipo=="document"){const a=el("a",null,"📄 "+(m.texto||"PDF"));a.href=url;a.target="_blank";a.rel="noopener";d.append(a)}
