@@ -141,7 +141,7 @@ function pintar(){
     const b=boton(t+" "+n,()=>{filtro=k;pintar()});b.setAttribute("aria-pressed",filtro==k);return b}));
   const ver=chats.filter(c=>!filtro||(filtro=="sin")==c.sin);
   $("lista").replaceChildren(...ver.map(c=>{
-    const b=boton(null,()=>{sel=c.tel;document.body.classList.add("ver");pintar();$("msgs").scrollTop=1e7},"it"+(c.sin?" sin":""));
+    const b=boton(null,()=>{sel=c.tel;document.body.classList.add("ver");pintar();$("msgs").scrollTop=1e7;despertar()},"it"+(c.sin?" sin":""));
     b.setAttribute("aria-current",sel==c.tel);
     const d=el("div"),der=el("span","der");der.append(el("small",null,"hace "+hacen(Date.now()-c.ult)));
     if(c.sin)der.append(el("span","num",c.nuevos||"•"));
@@ -231,6 +231,10 @@ function enviar(e){
   else{encolar(tel,{texto},texto);limpiarTexto()}
   previa();pintar();$("msgs").scrollTop=1e7;
 }
+// Al abrir un chat activo o tocar el cuadro, se despierta el servidor (como mucho una vez por minuto y medio)
+let despierto=0;
+function despertar(){const c=chats.find(x=>x.tel==sel);if(!c||c.queda<=0||Date.now()-despierto<90000)return;despierto=Date.now();
+  sb.functions.invoke("chats-enviar",{body:{despertar:true}}).catch(()=>{})}
 function encolar(tel,body,rotulo,foto){const x={id:++turno,tel,body,rotulo,foto,error:""};cola.push(x);despachar(x)}
 function despachar(x){
   x.error="";
@@ -417,6 +421,7 @@ $("archivo").onchange=()=>{elegirFoto($("archivo").files[0]);$("archivo").value=
 $("quitar").onclick=()=>{fotos.delete(sel);pdfs.delete(sel);sacarAudio(sel);previa()};
 $("txt").onpaste=e=>{const a=[...e.clipboardData.files].find(f=>f.type.startsWith("image/"));if(a){e.preventDefault();elegirFoto(a)}};
 $("resp").onsubmit=enviar;
+$("txt").onfocus=despertar;
 $("txt").oninput=()=>{if($("txt").value=="/"){$("txt").value="";abrirRapidas()}borradores.set(sel,$("txt").value)};
 $("txt").onkeydown=e=>{if(e.key=="Enter"&&!e.shiftKey&&matchMedia("(pointer:fine)").matches)enviar(e)}; // en la compu Enter envía
 async function cargar(){
@@ -430,7 +435,7 @@ async function cargar(){
   chats=armar(data);$("estado").textContent="Actualizado "+hora(Date.now());pintar();
 }
 function adentro(){document.body.classList.add("dentro");cargar();clearInterval(reloj);reloj=setInterval(cargar,10000)}
-async function salir(){cola=[];cadenas.clear();$("rapidas").close();$("editor").close();clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();pdfs.clear();if(grab)grab.parar(true);audios.forEach(a=>URL.revokeObjectURL(a.url));audios.clear();sonidos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
+async function salir(){despierto=0;cola=[];cadenas.clear();$("rapidas").close();$("editor").close();clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();pdfs.clear();if(grab)grab.parar(true);audios.forEach(a=>URL.revokeObjectURL(a.url));audios.clear();sonidos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
 async function entrar(){
   const pin=$("pin").value.trim();$("error").textContent="Verificando...";
   try{
