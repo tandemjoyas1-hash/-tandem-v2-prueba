@@ -69,6 +69,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 @media(max-width:700px){#previa{order:-2}#txt{order:-1;flex-basis:100%}#enviar{margin-left:auto}}
 .m.espera{opacity:.65}.m.mal{border:2px solid var(--pend)}.m.mal small{color:var(--pend)}.m.mal .fila button{display:inline-block}
 .anuncio{display:flex;flex-direction:column;gap:2px;border-left:3px solid var(--acc);padding:2px 8px;margin:2px 0 6px}
+#salirmas{position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:#111b21;color:#fff;padding:9px 16px;border-radius:20px;white-space:nowrap;z-index:6}
 </style>
 </head>
 <body>
@@ -97,6 +98,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
   <div id="eimgs"></div><input type="file" id="earchivo" accept="image/*" multiple hidden><button type="button" id="eagregar">🖼️ Agregar imágenes</button>
   <div id="efallo" role="alert"></div>
   <div class="fila"><button type="button" id="eborrar">Borrar</button><button type="button" id="ecancelar">Cancelar</button><button type="button" class="pri" id="eguardar">Guardar</button></div></dialog>
+<div id="salirmas" role="status" hidden>Apretá atrás otra vez para salir</div>
 <dialog id="visor"><img id="grande" alt="Foto en grande"><button type="button" id="cerrar">Cerrar</button></dialog>
 <script>
 "use strict";
@@ -149,7 +151,7 @@ function pintar(){
     const b=boton(t+" "+n,()=>{filtro=k;pintar()});b.setAttribute("aria-pressed",filtro==k);return b}));
   const ver=chats.filter(c=>!filtro||(filtro=="sin")==c.sin);
   $("lista").replaceChildren(...ver.map(c=>{
-    const b=boton(null,()=>{sel=c.tel;document.body.classList.add("ver");pintar();$("msgs").scrollTop=1e7;despertar()},"it"+(c.sin?" sin":""));
+    const b=boton(null,()=>{sel=c.tel;document.body.classList.add("ver");if(history.state?.v!="chat")history.pushState({v:"chat"},"");pintar();$("msgs").scrollTop=1e7;despertar()},"it"+(c.sin?" sin":""));
     b.setAttribute("aria-current",sel==c.tel);
     const d=el("div"),der=el("span","der");der.append(el("small",null,"hace "+hacen(Date.now()-c.ult)));
     if(c.sin)der.append(el("span","num",c.nuevos||"•"));
@@ -163,7 +165,7 @@ function pintar(){
   if(!c){$("cab").replaceChildren(el("span",null,"Elegí un chat"));$("msgs").replaceChildren();pintado="";return}
   const info=el("div");info.append(el("strong",null,c.n),el("br"),el("small",null,"+"+c.tel),el("br"),chip(c));
   if(c.vuelve)info.append(el("span","tg","⏰ Vuelve "+hora(c.vuelve)));
-  const volver=boton("← Volver",()=>document.body.classList.remove("ver"));volver.id="volver";
+  const volver=boton("← Volver",()=>history.state?.v=="chat"?history.back():document.body.classList.remove("ver"));volver.id="volver";
   const acc=el("div","acc");
   acc.append(volver,boton(c.sin?"Marcar atendido":"Marcar como no leído",()=>{if(c.sin){elegir=elegir==c.tel?null:c.tel;pintar()}else marcar(c,true)},c.sin?"pri":"gris"));
   if(c.sin&&elegir==c.tel){
@@ -432,6 +434,13 @@ $("archivo").onchange=()=>{elegirFoto($("archivo").files[0]);$("archivo").value=
 $("quitar").onclick=()=>{fotos.delete(sel);pdfs.delete(sel);sacarAudio(sel);previa()};
 $("txt").onpaste=e=>{const a=[...e.clipboardData.files].find(f=>f.type.startsWith("image/"));if(a){e.preventDefault();elegirFoto(a)}};
 $("resp").onsubmit=enviar;
+// El "atrás" del teléfono: desde un chat vuelve a la lista; desde la lista hay que apretarlo dos veces para salir
+addEventListener("click",()=>{if(document.body.classList.contains("dentro")&&!history.state)history.pushState({v:"lista"},"")},true);
+addEventListener("popstate",e=>{
+  if(e.state?.v=="chat")return;
+  document.body.classList.remove("ver");
+  if(!e.state&&document.body.classList.contains("dentro")){$("salirmas").hidden=false;setTimeout(()=>$("salirmas").hidden=true,2500)}
+});
 $("txt").onfocus=despertar;
 $("txt").oninput=()=>{if($("txt").value=="/"){$("txt").value="";abrirRapidas()}borradores.set(sel,$("txt").value)};
 $("txt").onkeydown=e=>{if(e.key=="Enter"&&!e.shiftKey&&matchMedia("(pointer:fine)").matches)enviar(e)}; // en la compu Enter envía
