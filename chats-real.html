@@ -295,7 +295,7 @@ function elegirFoto(a){
 let respuestas=[],editando=null,imagenes=[];
 const puedeUsar=()=>{const c=chats.find(x=>x.tel==sel);return !!c&&c.queda>0};
 function saludo(){const h=+new Intl.DateTimeFormat("es-AR",{timeZone:"America/Argentina/Cordoba",hour:"2-digit",hourCycle:"h23"}).format(new Date());return h>=5&&h<13?"Buen día":h>=13&&h<20?"Buenas tardes":"Buenas noches"}
-function miNombre(){let n="";try{n=localStorage.getItem("chatsNombre")||""}catch(e){}if(/^mauri$/i.test(n))return "Mauricio";return n?n[0].toUpperCase()+n.slice(1).toLowerCase():"el equipo"}
+function miNombre(){let n="";try{n=localStorage.getItem("chatsNombre")||""}catch(e){}if(/^mauri$/i.test(n))return "Mauricio";return n?n[0].toUpperCase()+n.slice(1).toLowerCase():"Mauricio"} // la pantalla hoy es solo del administrador; cambiar al habilitar al equipo
 const completar=t=>t.replaceAll("{saludo}",saludo()).replaceAll("{nombre}",miNombre());
 async function abrirRapidas(){
   $("rayuda").textContent=puedeUsar()?"Tocá una para cargarla; la revisás y apretás Enviar.":"Para usarlas abrí un chat que diga Activo. Acá podés editarlas.";
