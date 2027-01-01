@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src https://vbkpczhbudktbkclqncy.supabase.co; img-src data: blob: https://vbkpczhbudktbkclqncy.supabase.co; media-src blob:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src https://vbkpczhbudktbkclqncy.supabase.co; img-src data: blob: https://vbkpczhbudktbkclqncy.supabase.co; media-src blob: https://vbkpczhbudktbkclqncy.supabase.co; form-action 'none'; base-uri 'none'">
 <title>Chats · Tándem (prueba)</title>
 <style>
 :root{--k:1;--bg:#efeae2;--card:#fff;--ink:#111b21;--mute:#54656f;--line:#d9dee0;--acc:#008069;--pend:#b4531c;--me:#d9fdd3}
@@ -56,7 +56,7 @@ form{display:flex;gap:8px;padding:8px 14px calc(8px + env(safe-area-inset-bottom
 <style>
 button.gris{background:var(--line)}
 #resp{flex-wrap:wrap;align-items:flex-end;border-top:1px solid var(--line)}#txt{flex:1;min-width:0;font-family:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 11px;resize:vertical;max-height:40vh}#fallo{width:100%;color:var(--pend)}
-#previa{width:100%;display:flex;gap:8px;align-items:center}#mini[hidden]{display:none}#nombrepdf{overflow-wrap:anywhere}#mini{max-height:90px;max-width:40%;border-radius:8px}
+#previa{width:100%;display:flex;gap:8px;align-items:center}#mini[hidden]{display:none}#oir[hidden]{display:none}#oir{min-width:0;flex:1}#nombrepdf{overflow-wrap:anywhere}#mini{max-height:90px;max-width:40%;border-radius:8px}
 #posponer{width:100%;align-items:center}
 #entrar{margin:auto;width:min(92vw,340px);background:var(--card);padding:18px;border-radius:12px;display:flex;flex-direction:column;gap:10px}
 #nota{padding:10px 14px;background:var(--card);border-top:1px solid var(--line);color:var(--mute)}
@@ -78,7 +78,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 </div>
 <main>
   <aside><nav id="filtros"></nav><div id="lista" style="flex:1"></div><div id="pie"><button type="button" id="letra"></button></div></aside>
-  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><div id="previa" hidden><img id="mini" alt="Foto a enviar"><span id="nombrepdf"></span><button type="button" id="quitar">Quitar</button></div><input type="file" id="archivo" accept="image/*,application/pdf" hidden><button type="button" id="adjuntar" title="Adjuntar foto o PDF" aria-label="Adjuntar foto o PDF">📎</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
+  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><div id="previa" hidden><img id="mini" alt="Foto a enviar"><span id="nombrepdf"></span><audio id="oir" controls></audio><button type="button" id="quitar">Quitar</button></div><input type="file" id="archivo" accept="image/*,application/pdf" hidden><button type="button" id="adjuntar" title="Adjuntar foto o PDF" aria-label="Adjuntar foto o PDF">📎</button><button type="button" id="grabar" title="Grabar audio" aria-label="Grabar audio">🎤</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <dialog id="visor"><img id="grande" alt="Foto en grande"><button type="button" id="cerrar">Cerrar</button></dialog>
@@ -90,7 +90,7 @@ const DIA=864e5;
 const TIPOS={image:"📷 Foto",video:"🎥 Video",audio:"🎤 Audio",document:"📄 Archivo",sticker:"Sticker",location:"📍 Ubicación",contacts:"👤 Contacto"};
 let marcas=new Map(),chats=[],sel=null,filtro="sin",elegir=null,pintado="",reloj,escribiendo=null,enviando=false;
 const bajados=new Map(); // fotos, videos y audios ya abiertos
-const borradores=new Map(),fotos=new Map(),pdfs=new Map(),enlaces=new Map(); // foto elegida por chat y enlaces firmados
+const borradores=new Map(),fotos=new Map(),pdfs=new Map(),audios=new Map(),sonidos=new Map(),enlaces=new Map(); // foto elegida por chat y enlaces firmados
 const $=id=>document.getElementById(id);
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
 function boton(txt,fn,cls){const b=el("button",cls,txt);b.type="button";b.onclick=fn;return b}
@@ -156,11 +156,15 @@ function pintar(){
     d.append(el("small",null,(m.direccion=="saliente"?"Tándem":c.n)+" · "+hora(m.fecha)));
     const url=enlaces.get(m.media_id);
     if(url&&m.tipo=="document"){const a=el("a",null,"📄 "+(m.texto||"PDF"));a.href=url;a.target="_blank";a.rel="noopener";d.append(a)}
+    else if(url&&m.tipo=="audio"){let a=sonidos.get(m.media_id);if(!a){a=el("audio",null);a.controls=true;a.className="rep";a.src=url;sonidos.set(m.media_id,a)}d.append(a)}
     else if(url){const i=el("img");i.src=url;i.alt="Foto";i.onload=()=>{if(abajo)caja.scrollTop=1e7};d.append(i);if(m.texto)d.append(el("span",null,m.texto))}
     else if(/^\d+$/.test(m.media_id||""))d.append(...archivo(m));
     else d.append(el("span",null,texto(m)));
     return d}));
   if(abajo)caja.scrollTop=1e7;
+  // Los últimos audios del chat abierto se bajan solos, así arrancan enseguida
+  const faltan=c.m.filter(m=>m.tipo=="audio"&&/^\d+$/.test(m.media_id||"")).slice(-5).map(m=>m.media_id).filter(id=>!bajados.has(id));
+  if(faltan.length)setTimeout(()=>faltan.forEach(id=>{if(!bajados.has(id))bajar(id)}));
 }
 
 async function marcar(c,sinAtender,volver=null){
@@ -196,35 +200,71 @@ async function bajar(id){
 }
 async function enviar(e){
   e.preventDefault();
-  const tel=sel,texto=$("txt").value.trim(),foto=fotos.get(tel),pdf=pdfs.get(tel);if((!texto&&!foto&&!pdf)||!tel||enviando)return;
+  const tel=sel,texto=$("txt").value.trim(),foto=fotos.get(tel),pdf=pdfs.get(tel),aud=audios.get(tel);if((!texto&&!foto&&!pdf&&!aud)||!tel||enviando||grab)return;
   enviando=true;$("enviar").disabled=true;$("enviar").textContent="Enviando…";$("fallo").textContent="";
   let falla="";
   try{
-    const{error}=await sb.functions.invoke("chats-enviar",{body:{telefono:tel,texto,imagen:foto?foto.split(",")[1]:undefined,pdf:pdf&&pdf.datos,nombre:pdf&&pdf.nombre}});
+    const{error}=await sb.functions.invoke("chats-enviar",{body:{telefono:tel,texto:aud?"":texto,audio:aud&&aud.datos,imagen:foto?foto.split(",")[1]:undefined,pdf:pdf&&pdf.datos,nombre:pdf&&pdf.nombre}});
     if(error){falla="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar.";try{falla=(await error.context.json()).error||falla}catch(x){}}
   }catch(x){falla="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar."}
   enviando=false;$("enviar").disabled=false;$("enviar").textContent="Enviar";
   if(falla){if(sel==tel)$("fallo").textContent=falla;return}
-  borradores.delete(tel);fotos.delete(tel);pdfs.delete(tel);if(sel==tel){$("txt").value="";previa()}
+  // El audio va solo: lo que esté escrito queda para mandarlo aparte
+  if(aud){sacarAudio(tel);if(sel==tel)previa()}else{borradores.delete(tel);fotos.delete(tel);pdfs.delete(tel);if(sel==tel){$("txt").value="";previa()}}
   await cargar();$("msgs").scrollTop=1e7;
 }
-function previa(){const f=fotos.get(sel),d=pdfs.get(sel);$("previa").hidden=!f&&!d;$("mini").hidden=!f;$("nombrepdf").textContent=d?"📄 "+d.nombre:"";if(f)$("mini").src=f;else $("mini").removeAttribute("src")}
+function previa(){const f=fotos.get(sel),d=pdfs.get(sel),a=audios.get(sel);$("previa").hidden=!f&&!d&&!a;$("oir").hidden=!a;
+  if(!a)$("oir").removeAttribute("src");else if($("oir").getAttribute("src")!=a.url)$("oir").src=a.url;$("mini").hidden=!f;$("nombrepdf").textContent=d?"📄 "+d.nombre:"";if(f)$("mini").src=f;else $("mini").removeAttribute("src")}
 // La foto se achica antes de mandarla (WhatsApp acepta hasta 5 MB)
 function elegirFoto(a){
   const tel=sel;if(!a||!tel)return;
   if(a.type=="application/pdf"||/\.pdf$/i.test(a.name)){
     if(a.size>5242880){$("fallo").textContent="El PDF pesa más de 5 MB. Mandalo desde WhatsApp.";return}
-    const l=new FileReader();l.onload=()=>{fotos.delete(tel);pdfs.set(tel,{nombre:a.name||"archivo.pdf",datos:l.result.split(",")[1]});$("fallo").textContent="";previa()};l.readAsDataURL(a);return}
+    const l=new FileReader();l.onload=()=>{fotos.delete(tel);sacarAudio(tel);pdfs.set(tel,{nombre:a.name||"archivo.pdf",datos:l.result.split(",")[1]});$("fallo").textContent="";previa()};l.readAsDataURL(a);return}
   const lector=new FileReader();lector.onload=()=>{const i=new Image();
     i.onload=()=>{const k=Math.min(1,1600/Math.max(i.width,i.height)),c=el("canvas");c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);
       const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);
-      pdfs.delete(tel);fotos.set(tel,c.toDataURL("image/jpeg",.85));$("fallo").textContent="";previa()};
+      pdfs.delete(tel);sacarAudio(tel);fotos.set(tel,c.toDataURL("image/jpeg",.85));$("fallo").textContent="";previa()};
     i.onerror=()=>$("fallo").textContent="Ese archivo no es una foto que se pueda mandar.";i.src=lector.result};
   lector.readAsDataURL(a);
 }
+// Audio: se graba, se convierte a MP3 (lo acepta WhatsApp) y se escucha antes de enviar
+let grab=null,pidiendo=false;
+function sacarAudio(tel){const a=audios.get(tel);if(a){URL.revokeObjectURL(a.url);audios.delete(tel)}}
+function conversor(){return window.lamejs?Promise.resolve():new Promise((ok,mal)=>{const x=el("script");x.src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js";
+  x.integrity="sha384-xuasJXVcyv3hZq0eYpelEkBC8l4yufatZXDsKuyCU2rqfhDCb+ftuE/mSfZAteiK";x.crossOrigin="anonymous";x.onload=ok;x.onerror=()=>{x.remove();mal(new Error("sin conversor"))};document.head.append(x)})}
+async function aMp3(blob){
+  await conversor();
+  const ctx=new AudioContext(),b=await ctx.decodeAudioData(await blob.arrayBuffer());ctx.close();
+  const x=b.getChannelData(0),n=new Int16Array(x.length);for(let i=0;i<x.length;i++)n[i]=Math.max(-1,Math.min(1,x[i]))*32767;
+  const cod=new lamejs.Mp3Encoder(1,b.sampleRate,48),partes=[];
+  for(let i=0;i<n.length;i+=1152){const t=cod.encodeBuffer(n.subarray(i,i+1152));if(t.length)partes.push(t)}
+  partes.push(cod.flush());return new Blob(partes,{type:"audio/mpeg"});
+}
+async function grabar(){
+  if(grab){grab.parar(false);return}
+  const tel=sel;if(!tel||pidiendo||enviando)return;pidiendo=true;$("fallo").textContent="";
+  let flujo;
+  try{flujo=await navigator.mediaDevices.getUserMedia({audio:true})}
+  catch(e){$("fallo").textContent="No se pudo usar el micrófono. Permitilo en el navegador.";pidiendo=false;return}
+  pidiendo=false;
+  const rec=new MediaRecorder(flujo),trozos=[],t0=Date.now(),b=$("grabar");let tirar=false;
+  const reloj2=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);b.textContent="⏹ "+Math.floor(s/60)+":"+String(s%60).padStart(2,"0");if(s>=180)grab&&grab.parar(false)},250);
+  rec.ondataavailable=e=>trozos.push(e.data);
+  rec.onstop=async()=>{clearInterval(reloj2);flujo.getTracks().forEach(t=>t.stop());b.textContent="🎤";
+    if(!tirar){b.disabled=true;b.textContent="…";
+      try{const mp3=await aMp3(new Blob(trozos,{type:rec.mimeType}));const url=URL.createObjectURL(mp3);
+        const datos=await new Promise(ok=>{const l=new FileReader();l.onload=()=>ok(l.result.split(",")[1]);l.readAsDataURL(mp3)});
+        fotos.delete(tel);pdfs.delete(tel);sacarAudio(tel);audios.set(tel,{url,datos});previa()}
+      catch(e){$("fallo").textContent="No se pudo preparar el audio. Probá de nuevo."}
+      b.disabled=false;b.textContent="🎤"}
+    grab=null};
+  grab={parar:t=>{tirar=t;if(rec.state!="inactive")rec.stop()}};b.textContent="⏹ 0:00";rec.start();
+}
+$("grabar").onclick=grabar;
 $("adjuntar").onclick=()=>$("archivo").click();
 $("archivo").onchange=()=>{elegirFoto($("archivo").files[0]);$("archivo").value=""};
-$("quitar").onclick=()=>{fotos.delete(sel);pdfs.delete(sel);previa()};
+$("quitar").onclick=()=>{fotos.delete(sel);pdfs.delete(sel);sacarAudio(sel);previa()};
 $("txt").onpaste=e=>{const a=[...e.clipboardData.files].find(f=>f.type.startsWith("image/"));if(a){e.preventDefault();elegirFoto(a)}};
 $("resp").onsubmit=enviar;
 $("txt").oninput=()=>borradores.set(sel,$("txt").value);
@@ -240,7 +280,7 @@ async function cargar(){
   chats=armar(data);$("estado").textContent="Actualizado "+hora(Date.now());pintar();
 }
 function adentro(){document.body.classList.add("dentro");cargar();clearInterval(reloj);reloj=setInterval(cargar,10000)}
-async function salir(){clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();pdfs.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
+async function salir(){clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();pdfs.clear();if(grab)grab.parar(true);audios.forEach(a=>URL.revokeObjectURL(a.url));audios.clear();sonidos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
 async function entrar(){
   const pin=$("pin").value.trim();$("error").textContent="Verificando...";
   try{
