@@ -67,6 +67,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 .fila{display:flex;gap:8px;justify-content:space-between;align-items:center}.vent h3{margin:10px 0 4px;color:var(--mute);font-size:calc(14.5px*var(--k))}#rlista .fila{margin-bottom:6px}.usar{flex:1;min-width:0;text-align:left}.usar small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
 #eimgs{display:flex;flex-wrap:wrap;gap:8px}.mini{display:flex;flex-direction:column;gap:4px;align-items:center}.mini img{height:80px;max-width:120px;object-fit:cover;border-radius:8px}#efallo{color:var(--pend)}
 @media(max-width:700px){#previa{order:-2}#txt{order:-1;flex-basis:100%}#enviar{margin-left:auto}}
+.m.espera{opacity:.65}.m.mal{border:2px solid var(--pend)}.m.mal small{color:var(--pend)}.m.mal .fila button{display:inline-block}
 </style>
 </head>
 <body>
@@ -102,7 +103,7 @@ const URL_SB="https://vbkpczhbudktbkclqncy.supabase.co";
 const sb=window.supabase.createClient(URL_SB,"sb_publishable_wpv2kS2qMJFBhEOlGrWg3g_FWt8IFZn",{db:{schema:"tandem"},auth:{storageKey:"tandemChats"}});
 const DIA=864e5;
 const TIPOS={image:"📷 Foto",video:"🎥 Video",audio:"🎤 Audio",document:"📄 Archivo",sticker:"Sticker",location:"📍 Ubicación",contacts:"👤 Contacto"};
-let marcas=new Map(),chats=[],sel=null,filtro="sin",elegir=null,pintado="",reloj,escribiendo=null,enviando=false;
+let marcas=new Map(),chats=[],sel=null,filtro="sin",elegir=null,pintado="",reloj,escribiendo=null;
 const bajados=new Map(); // fotos, videos y audios ya abiertos
 const borradores=new Map(),fotos=new Map(),pdfs=new Map(),audios=new Map(),sonidos=new Map(),enlaces=new Map(); // foto elegida por chat y enlaces firmados
 const $=id=>document.getElementById(id);
@@ -146,7 +147,7 @@ function pintar(){
     if(c.sin)der.append(el("span","num",c.nuevos||"•"));
     d.append(el("strong",null,c.n),der);
     b.append(d,el("span","ult",texto(c.m[c.m.length-1])),chip(c));
-    if(c.vuelve)b.append(el("span","tg","⏰ "+hora(c.vuelve)));return b}));
+    if(c.vuelve)b.append(el("span","tg","⏰ "+hora(c.vuelve)));if(cola.some(x=>x.tel==c.tel&&x.error))b.append(el("span","tg","⚠ No se envió"));return b}));
   if(!ver.length)$("lista").append(el("p",null," No hay chats acá."));
   const c=chats.find(x=>x.tel==sel);
   $("resp").hidden=!c||c.queda<=0;$("nota").hidden=!c||c.queda>0;
@@ -164,7 +165,8 @@ function pintar(){
   $("cab").replaceChildren(info,acc);
   const caja=$("msgs"),abajo=caja.scrollHeight-caja.scrollTop-caja.clientHeight<60;
   const firma=c.tel+"|"+c.m.map(m=>m.fecha+(m.media_id?(enlaces.has(m.media_id)?1:0)+JSON.stringify(bajados.get(m.media_id)||0):"")).join()+c.n;
-  if(firma===pintado)return;pintado=firma;
+  const mios=cola.filter(x=>x.tel==c.tel),firmaTodo=firma+mios.map(x=>x.id+x.error).join();
+  if(firmaTodo===pintado)return;pintado=firmaTodo;
   caja.replaceChildren(...c.m.map(m=>{
     const d=el("div","m"+(m.direccion=="saliente"?" yo":""));
     d.append(el("small",null,(m.direccion=="saliente"?"Tándem":c.n)+" · "+hora(m.fecha)));
@@ -174,7 +176,7 @@ function pintar(){
     else if(url){const i=el("img");i.src=url;i.alt="Foto";i.onload=()=>{if(abajo)caja.scrollTop=1e7};d.append(i);if(m.texto)d.append(el("span",null,m.texto))}
     else if(/^\d+$/.test(m.media_id||""))d.append(...archivo(m));
     else d.append(el("span",null,texto(m)));
-    return d}));
+    return d}),...mios.map(burbuja));
   if(abajo)caja.scrollTop=1e7;
   // Los últimos audios del chat abierto se bajan solos, así arrancan enseguida
   const faltan=c.m.filter(m=>m.tipo=="audio"&&/^\d+$/.test(m.media_id||"")).slice(-5).map(m=>m.media_id).filter(id=>!bajados.has(id));
@@ -212,31 +214,47 @@ async function bajar(id){
   }catch(e){bajados.set(id,{error:e.message})}
   pintar();
 }
-async function enviar(e){
+// El mensaje aparece al instante con 🕓 y se envía por detrás, en orden dentro de cada chat
+const DUDOSO="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar.";
+let cola=[],turno=0;const cadenas=new Map();
+function enviar(e){
   e.preventDefault();
-  const tel=sel,texto=$("txt").value.trim(),lista=fotos.get(tel),foto=lista&&lista[0],pdf=pdfs.get(tel),aud=audios.get(tel);if((!texto&&!foto&&!pdf&&!aud)||!tel||enviando||grab)return;
-  enviando=true;$("enviar").disabled=true;$("enviar").textContent="Enviando…";$("fallo").textContent="";
-  let falla="";
-  const dudoso="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar.";
-  const mandar=async body=>{
-    try{const{error}=await sb.functions.invoke("chats-enviar",{body:{telefono:tel,...body}});
-      if(!error)return "";try{return (await error.context.json()).error||dudoso}catch(x){return dudoso}}
-    catch(x){return dudoso}};
-  const limpiarTexto=()=>{borradores.delete(tel);if(sel==tel)$("txt").value=""};
-  if(aud){ // el audio va solo: lo escrito queda para mandarlo aparte
-    falla=await mandar({texto:"",audio:aud.datos});if(!falla)sacarAudio(tel)}
-  else if(pdf){falla=await mandar({texto,pdf:pdf.datos,nombre:pdf.nombre});if(!falla){pdfs.delete(tel);limpiarTexto()}}
+  const tel=sel,texto=$("txt").value.trim(),lista=fotos.get(tel),pdf=pdfs.get(tel),aud=audios.get(tel);if((!texto&&!lista&&!pdf&&!aud)||!tel||grab)return;
+  $("fallo").textContent="";
+  const limpiarTexto=()=>{borradores.delete(tel);$("txt").value=""};
+  if(aud){encolar(tel,{texto:"",audio:aud.datos},"🎤 Audio");sacarAudio(tel)} // el audio va solo: lo escrito queda para mandarlo aparte
+  else if(pdf){encolar(tel,{texto,pdf:pdf.datos,nombre:pdf.nombre},"📄 "+pdf.nombre+(texto?"\n"+texto:""));pdfs.delete(tel);limpiarTexto()}
   else if(lista){
     let pie=texto;
-    if(pie.length>1024){falla=await mandar({texto:pie});if(!falla){pie="";limpiarTexto()}}
-    while(!falla&&lista.length){falla=await mandar({texto:pie,imagen:lista[0].split(",")[1]});
-      if(!falla){lista.shift();if(pie){pie="";limpiarTexto()}}}
-    if(!lista.length)fotos.delete(tel)}
-  else{falla=await mandar({texto});if(!falla)limpiarTexto()}
-  enviando=false;$("enviar").disabled=false;$("enviar").textContent="Enviar";
-  if(sel==tel){previa();if(falla)$("fallo").textContent=falla}
-  await cargar();if(!falla)$("msgs").scrollTop=1e7;
+    if(pie.length>1024){encolar(tel,{texto:pie},pie);pie=""}
+    lista.forEach((f,i)=>{const t=i?"":pie;encolar(tel,{texto:t,imagen:f.split(",")[1]},t,f)});fotos.delete(tel);limpiarTexto()}
+  else{encolar(tel,{texto},texto);limpiarTexto()}
+  previa();pintar();$("msgs").scrollTop=1e7;
 }
+function encolar(tel,body,rotulo,foto){const x={id:++turno,tel,body,rotulo,foto,error:""};cola.push(x);despachar(x)}
+function despachar(x){
+  x.error="";
+  cadenas.set(x.tel,(cadenas.get(x.tel)||Promise.resolve()).then(()=>mandar(x)).catch(()=>{}));
+}
+async function mandar(x){
+  if(!cola.includes(x))return;
+  if(cola.some(y=>y.tel==x.tel&&y.id<x.id&&y.error)){x.error="Quedó sin enviar porque falló el anterior.";pintar();return}
+  let falla="";
+  try{const{error}=await sb.functions.invoke("chats-enviar",{body:{telefono:x.tel,...x.body}});
+    if(error){falla=DUDOSO;try{falla=(await error.context.json()).error||DUDOSO}catch(y){}}}
+  catch(y){falla=DUDOSO}
+  if(falla){x.error=falla;pintar();return}
+  await cargar();cola=cola.filter(y=>y!==x);pintar();
+}
+function burbuja(x){
+  const d=el("div","m yo"+(x.error?" mal":" espera"));
+  if(x.foto){const im=el("img");im.src=x.foto;im.alt="Foto";d.append(im)}
+  if(x.rotulo)d.append(el("span",null,x.rotulo));
+  if(!x.error)d.append(el("small",null,"🕓 Enviando…"));
+  else{const a=el("div","fila");a.append(boton("Reintentar",()=>{despachar(x);pintar()}),boton("Descartar",()=>{cola=cola.filter(y=>y!==x);pintar()}));d.append(el("small",null,"⚠ "+x.error),a)}
+  return d;
+}
+addEventListener("beforeunload",e=>{if(cola.some(x=>!x.error)){e.preventDefault();e.returnValue=""}});
 function previa(){const f=fotos.get(sel),d=pdfs.get(sel),a=audios.get(sel);$("previa").hidden=!f&&!d&&!a;$("oir").hidden=!a;
   if(!a)$("oir").removeAttribute("src");else if($("oir").getAttribute("src")!=a.url)$("oir").src=a.url;$("mini").hidden=!f;$("nombrepdf").textContent=d?"📄 "+d.nombre:"";if(f)$("mini").src=f[0];else $("mini").removeAttribute("src");
   $("cuantas").textContent=f&&f.length>1?f.length+" fotos":""}
@@ -375,7 +393,7 @@ async function aVoz(blob){
 }
 async function grabar(){
   if(grab){grab.parar(false);return}
-  const tel=sel;if(!tel||pidiendo||enviando)return;pidiendo=true;$("fallo").textContent="";
+  const tel=sel;if(!tel||pidiendo||pidiendo)return;pidiendo=true;$("fallo").textContent="";
   let flujo;
   try{flujo=await navigator.mediaDevices.getUserMedia({audio:true})}
   catch(e){$("fallo").textContent="No se pudo usar el micrófono. Permitilo en el navegador.";pidiendo=false;return}
@@ -412,7 +430,7 @@ async function cargar(){
   chats=armar(data);$("estado").textContent="Actualizado "+hora(Date.now());pintar();
 }
 function adentro(){document.body.classList.add("dentro");cargar();clearInterval(reloj);reloj=setInterval(cargar,10000)}
-async function salir(){$("rapidas").close();$("editor").close();clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();pdfs.clear();if(grab)grab.parar(true);audios.forEach(a=>URL.revokeObjectURL(a.url));audios.clear();sonidos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
+async function salir(){cola=[];cadenas.clear();$("rapidas").close();$("editor").close();clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();pdfs.clear();if(grab)grab.parar(true);audios.forEach(a=>URL.revokeObjectURL(a.url));audios.clear();sonidos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
 async function entrar(){
   const pin=$("pin").value.trim();$("error").textContent="Verificando...";
   try{
