@@ -173,7 +173,7 @@ function pintar(){
   // Según la característica del número propone qué contestar; no envía nada solo
   if(c.queda>0){const capital=/^549?351/.test(c.tel);
     acc.append(boton(capital?"📍 Córdoba: pasar dirección":"📍 De afuera: preguntar localidad",()=>{
-      const t=capital?"Nuestro local está en Córdoba Capital, Vélez Sarsfield 156, a dos cuadras del Patio Olmos. Lunes a viernes de 9:30 a 19 y sábados de 10 a 14. ¿Le queda cómodo pasar por el local?":"Somos de Córdoba Capital y trabajamos con todo el país. ¿De qué localidad es usted?";
+      const t=capital?"Nuestro local está en Córdoba Capital, Vélez Sarsfield 156, a dos cuadras del Patio Olmos. Lunes a viernes de 9:30 a 19 y sábados de 10 a 14. ¿Quisiera pasar por el local o le hacemos envío?":"Somos de Córdoba Capital y trabajamos con todo el país. ¿De qué localidad es usted?";
       const antes=$("txt").value.trim();if(antes.includes(t))return;$("txt").value=antes?antes+"\n"+t:t;borradores.set(c.tel,$("txt").value)}))}
   if(c.sin&&elegir==c.tel){
     const op=el("div","acc");op.id="posponer";op.append(el("small",null,"¿Volver a avisarte?"));
