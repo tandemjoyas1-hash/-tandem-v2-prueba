@@ -67,6 +67,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 .fila{display:flex;gap:8px;justify-content:space-between;align-items:center}.vent h3{margin:10px 0 4px;color:var(--mute);font-size:calc(14.5px*var(--k))}#rlista .fila{margin-bottom:6px}.usar{flex:1;min-width:0;text-align:left}.usar small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
 #eimgs{display:flex;flex-wrap:wrap;gap:8px}.mini{display:flex;flex-direction:column;gap:4px;align-items:center}.mini img{height:80px;max-width:120px;object-fit:cover;border-radius:8px}#efallo{color:var(--pend)}
 .ensenar{display:block;margin-top:6px;padding:4px 8px;font-size:12px;opacity:.75}
+body:not(.admin) :is(#nueva,.lapiz,.ensenar){display:none}
 #vaciar{order:-3;margin-left:auto;flex-basis:100%}#resp:has(#txt:placeholder-shown):has(#previa[hidden]) #vaciar{display:none}
 @media(max-width:700px){#previa{order:-2}#txt{order:-1;flex-basis:100%}#enviar{margin-left:auto}}
 .m.espera{opacity:.65}.m.mal{border:2px solid var(--pend)}.m.mal small{color:var(--pend)}.m.mal .fila button{display:inline-block}
@@ -80,7 +81,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
   <button type="button" id="salir" style="flex:none;background:#fff;color:#111b21">Salir</button>
 </header>
 <div id="entrar">
-  <strong>Solo administradores</strong>
+  <strong>Acceso con usuario y PIN</strong>
   <label>¿Quién sos? <select id="usuario" style="width:100%"></select></label>
   <label>Tu PIN <input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" style="width:100%"></label>
   <button type="button" class="pri" id="ok">Entrar</button>
@@ -309,10 +310,10 @@ function elegirFoto(a){
 let respuestas=[],editando=null,imagenes=[];
 const puedeUsar=()=>{const c=chats.find(x=>x.tel==sel);return !!c&&c.queda>0};
 function saludo(){const h=+new Intl.DateTimeFormat("es-AR",{timeZone:"America/Argentina/Cordoba",hour:"2-digit",hourCycle:"h23"}).format(new Date());return h>=5&&h<13?"Buen día":h>=13&&h<20?"Buenas tardes":"Buenas noches"}
-function miNombre(){let n="";try{n=localStorage.getItem("chatsNombre")||""}catch(e){}if(/^mauri$/i.test(n))return "Mauricio";return n?n[0].toUpperCase()+n.slice(1).toLowerCase():"Mauricio"} // la pantalla hoy es solo del administrador; cambiar al habilitar al equipo
+function miNombre(){let n="";try{n=localStorage.getItem("chatsNombre")||""}catch(e){}if(/^mauri$/i.test(n))return "Mauricio";return n?n[0].toUpperCase()+n.slice(1).toLowerCase():"Mauricio"}
 const completar=t=>t.replaceAll("{saludo}",saludo()).replaceAll("{nombre}",miNombre());
 async function abrirRapidas(){
-  $("rayuda").textContent=puedeUsar()?"Tocá una para cargarla; la revisás y apretás Enviar.":"Para usarlas abrí un chat que diga Activo. Acá podés editarlas.";
+  $("rayuda").textContent=puedeUsar()?"Tocá una para cargarla; la revisás y apretás Enviar.":"Para usarlas abrí un chat que diga Activo."+(admin?" Acá podés editarlas.":"");
   if(!$("rapidas").open)$("rapidas").showModal();
   const{data,error}=await sb.from("chat_respuestas").select("id,grupo,titulo,texto,imagenes").order("grupo").order("titulo");
   if(error){$("rlista").replaceChildren(el("p",null,"No se pudieron traer. Probá de nuevo."));return}
@@ -323,7 +324,7 @@ async function abrirRapidas(){
     const fila=el("div","fila");
     const usar_=boton(null,()=>puedeUsar()?usar(x):editar(x),"usar");
     usar_.append(el("strong",null,x.titulo+(x.imagenes.length?"  🖼️"+x.imagenes.length:"")),el("small",null,x.texto));
-    const lapiz=boton("✏️",()=>editar(x));lapiz.setAttribute("aria-label","Editar "+x.titulo);
+    const lapiz=boton("✏️",()=>editar(x),"lapiz");lapiz.setAttribute("aria-label","Editar "+x.titulo);
     fila.append(usar_,lapiz);partes.push(fila)}
   $("rlista").replaceChildren(...partes);
 }
@@ -351,6 +352,7 @@ function pintarImagenes(){
   $("eimgs").replaceChildren(...imagenes.map((im,i)=>{const d=el("div","mini"),img=el("img");img.alt="Imagen "+(i+1);if(im.ver)img.src=im.ver;d.append(img,boton("Quitar",()=>{imagenes.splice(i,1);pintarImagenes()}));return d}));
 }
 async function editar(x){
+  if(!admin)return;
   editando=x;$("egrupo").value=x?x.grupo:"Saludos";$("etitulo").value=x?x.titulo:"";$("etexto").value=x?x.texto:"";$("efallo").textContent="";$("eborrar").hidden=!x;
   imagenes=(x?x.imagenes:[]).map(ruta=>({ruta}));pintarImagenes();$("editor").showModal();
   if(imagenes.length){const mias=imagenes,f=await sb.storage.from("chat-fotos").createSignedUrls(x.imagenes,3600);
@@ -510,7 +512,9 @@ async function cargar(){
     (f.data||[]).forEach(x=>{if(x.signedUrl)enlaces.set("chat:"+x.path,x.signedUrl)})}
   chats=armar(data);$("estado").textContent="Actualizado "+hora(Date.now());pintar();
 }
-function adentro(){document.body.classList.add("dentro");cargar();clearInterval(reloj);reloj=setInterval(cargar,10000)}
+let admin=false; // solo el administrador edita respuestas y le enseña a Beatriz
+function adentro(){document.body.classList.add("dentro");
+  sb.rpc("es_admin").then(r=>{admin=r.data===true;document.body.classList.toggle("admin",admin)});cargar();clearInterval(reloj);reloj=setInterval(cargar,10000)}
 async function salir(){despierto=0;cola=[];cadenas.clear();$("rapidas").close();$("editor").close();clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;$("buscar").value="";borradores.clear();fotos.clear();pdfs.clear();if(grab)grab.parar(true);audios.forEach(a=>URL.revokeObjectURL(a.url));audios.clear();sonidos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
 async function entrar(){
   const pin=$("pin").value.trim();$("error").textContent="Verificando...";
@@ -518,10 +522,11 @@ async function entrar(){
     const r=await fetch(URL_SB+"/functions/v1/login-pin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({usuario_id:$("usuario").value,pin})});
     const j=await r.json();
     if(!r.ok){$("error").textContent=j.error||"PIN incorrecto.";return}
-    if(j.usuario.rol!="ADMIN"){$("error").textContent="Esta pantalla es solo para administradores.";return}
     const{error}=await sb.auth.setSession({access_token:j.access_token,refresh_token:j.refresh_token});
     if(error){$("error").textContent="No se pudo iniciar sesión.";return}
     try{localStorage.setItem("chatsNombre",$("usuario").selectedOptions[0].textContent.trim().split(" ")[0])}catch(e){}
+    const p=await sb.rpc("chat_nombre");
+    if(p.error||!p.data){await sb.auth.signOut();$("error").textContent="Su usuario no tiene acceso a los chats.";return}
     $("pin").value="";$("error").textContent="";adentro();
   }catch(e){$("error").textContent="No se pudo conectar. Probá de nuevo."}
 }
