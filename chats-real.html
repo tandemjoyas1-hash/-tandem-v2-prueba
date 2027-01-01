@@ -191,8 +191,9 @@ function pintar(){
     else d.append(el("span",null,texto(m)));
     return d}),...mios.map(burbuja));
   if(abajo)caja.scrollTop=1e7;
-  // Los últimos audios del chat abierto se bajan solos, así arrancan enseguida
-  const faltan=c.m.filter(m=>m.tipo=="audio"&&/^\d+$/.test(m.media_id||"")).slice(-5).map(m=>m.media_id).filter(id=>!bajados.has(id));
+  const ultimos=(tipo,n)=>c.m.filter(m=>m.tipo==tipo&&/^\d+$/.test(m.media_id||"")).slice(-n);
+  // Las últimas fotos y audios del chat abierto se cargan solos
+  const faltan=[...ultimos("image",8),...ultimos("audio",5)].map(m=>m.media_id).filter(id=>!bajados.has(id));
   if(faltan.length)setTimeout(()=>faltan.forEach(id=>{if(!bajados.has(id))bajar(id)}));
 }
 
