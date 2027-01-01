@@ -56,7 +56,7 @@ form{display:flex;gap:8px;padding:8px 14px calc(8px + env(safe-area-inset-bottom
 <style>
 button.gris{background:var(--line)}
 #resp{flex-wrap:wrap;align-items:flex-end;border-top:1px solid var(--line)}#txt{flex:1;min-width:0;font-family:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 11px;resize:vertical;max-height:40vh}#fallo{width:100%;color:var(--pend)}
-#previa{width:100%;display:flex;gap:8px;align-items:center}#mini{max-height:90px;max-width:40%;border-radius:8px}
+#previa{width:100%;display:flex;gap:8px;align-items:center}#mini[hidden]{display:none}#nombrepdf{overflow-wrap:anywhere}#mini{max-height:90px;max-width:40%;border-radius:8px}
 #posponer{width:100%;align-items:center}
 #entrar{margin:auto;width:min(92vw,340px);background:var(--card);padding:18px;border-radius:12px;display:flex;flex-direction:column;gap:10px}
 #nota{padding:10px 14px;background:var(--card);border-top:1px solid var(--line);color:var(--mute)}
@@ -78,7 +78,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 </div>
 <main>
   <aside><nav id="filtros"></nav><div id="lista" style="flex:1"></div><div id="pie"><button type="button" id="letra"></button></div></aside>
-  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><div id="previa" hidden><img id="mini" alt="Foto a enviar"><button type="button" id="quitar">Quitar foto</button></div><input type="file" id="archivo" accept="image/*" hidden><button type="button" id="adjuntar" title="Adjuntar foto" aria-label="Adjuntar foto">📷</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
+  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><div id="previa" hidden><img id="mini" alt="Foto a enviar"><span id="nombrepdf"></span><button type="button" id="quitar">Quitar</button></div><input type="file" id="archivo" accept="image/*,application/pdf" hidden><button type="button" id="adjuntar" title="Adjuntar foto o PDF" aria-label="Adjuntar foto o PDF">📎</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <dialog id="visor"><img id="grande" alt="Foto en grande"><button type="button" id="cerrar">Cerrar</button></dialog>
@@ -90,7 +90,7 @@ const DIA=864e5;
 const TIPOS={image:"📷 Foto",video:"🎥 Video",audio:"🎤 Audio",document:"📄 Archivo",sticker:"Sticker",location:"📍 Ubicación",contacts:"👤 Contacto"};
 let marcas=new Map(),chats=[],sel=null,filtro="sin",elegir=null,pintado="",reloj,escribiendo=null,enviando=false;
 const bajados=new Map(); // fotos, videos y audios ya abiertos
-const borradores=new Map(),fotos=new Map(),enlaces=new Map(); // foto elegida por chat y enlaces firmados
+const borradores=new Map(),fotos=new Map(),pdfs=new Map(),enlaces=new Map(); // foto elegida por chat y enlaces firmados
 const $=id=>document.getElementById(id);
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
 function boton(txt,fn,cls){const b=el("button",cls,txt);b.type="button";b.onclick=fn;return b}
@@ -155,7 +155,8 @@ function pintar(){
     const d=el("div","m"+(m.direccion=="saliente"?" yo":""));
     d.append(el("small",null,(m.direccion=="saliente"?"Tándem":c.n)+" · "+hora(m.fecha)));
     const url=enlaces.get(m.media_id);
-    if(url){const i=el("img");i.src=url;i.alt="Foto";i.onload=()=>{if(abajo)caja.scrollTop=1e7};d.append(i);if(m.texto)d.append(el("span",null,m.texto))}
+    if(url&&m.tipo=="document"){const a=el("a",null,"📄 "+(m.texto||"PDF"));a.href=url;a.target="_blank";a.rel="noopener";d.append(a)}
+    else if(url){const i=el("img");i.src=url;i.alt="Foto";i.onload=()=>{if(abajo)caja.scrollTop=1e7};d.append(i);if(m.texto)d.append(el("span",null,m.texto))}
     else if(/^\d+$/.test(m.media_id||""))d.append(...archivo(m));
     else d.append(el("span",null,texto(m)));
     return d}));
@@ -195,32 +196,35 @@ async function bajar(id){
 }
 async function enviar(e){
   e.preventDefault();
-  const tel=sel,texto=$("txt").value.trim(),foto=fotos.get(tel);if((!texto&&!foto)||!tel||enviando)return;
+  const tel=sel,texto=$("txt").value.trim(),foto=fotos.get(tel),pdf=pdfs.get(tel);if((!texto&&!foto&&!pdf)||!tel||enviando)return;
   enviando=true;$("enviar").disabled=true;$("enviar").textContent="Enviando…";$("fallo").textContent="";
   let falla="";
   try{
-    const{error}=await sb.functions.invoke("chats-enviar",{body:{telefono:tel,texto,imagen:foto?foto.split(",")[1]:undefined}});
+    const{error}=await sb.functions.invoke("chats-enviar",{body:{telefono:tel,texto,imagen:foto?foto.split(",")[1]:undefined,pdf:pdf&&pdf.datos,nombre:pdf&&pdf.nombre}});
     if(error){falla="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar.";try{falla=(await error.context.json()).error||falla}catch(x){}}
   }catch(x){falla="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar."}
   enviando=false;$("enviar").disabled=false;$("enviar").textContent="Enviar";
   if(falla){if(sel==tel)$("fallo").textContent=falla;return}
-  borradores.delete(tel);fotos.delete(tel);if(sel==tel){$("txt").value="";previa()}
+  borradores.delete(tel);fotos.delete(tel);pdfs.delete(tel);if(sel==tel){$("txt").value="";previa()}
   await cargar();$("msgs").scrollTop=1e7;
 }
-function previa(){const f=fotos.get(sel);$("previa").hidden=!f;if(f)$("mini").src=f;else $("mini").removeAttribute("src")}
+function previa(){const f=fotos.get(sel),d=pdfs.get(sel);$("previa").hidden=!f&&!d;$("mini").hidden=!f;$("nombrepdf").textContent=d?"📄 "+d.nombre:"";if(f)$("mini").src=f;else $("mini").removeAttribute("src")}
 // La foto se achica antes de mandarla (WhatsApp acepta hasta 5 MB)
 function elegirFoto(a){
   const tel=sel;if(!a||!tel)return;
+  if(a.type=="application/pdf"||/\.pdf$/i.test(a.name)){
+    if(a.size>5242880){$("fallo").textContent="El PDF pesa más de 5 MB. Mandalo desde WhatsApp.";return}
+    const l=new FileReader();l.onload=()=>{fotos.delete(tel);pdfs.set(tel,{nombre:a.name||"archivo.pdf",datos:l.result.split(",")[1]});$("fallo").textContent="";previa()};l.readAsDataURL(a);return}
   const lector=new FileReader();lector.onload=()=>{const i=new Image();
     i.onload=()=>{const k=Math.min(1,1600/Math.max(i.width,i.height)),c=el("canvas");c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);
       const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);
-      fotos.set(tel,c.toDataURL("image/jpeg",.85));$("fallo").textContent="";previa()};
+      pdfs.delete(tel);fotos.set(tel,c.toDataURL("image/jpeg",.85));$("fallo").textContent="";previa()};
     i.onerror=()=>$("fallo").textContent="Ese archivo no es una foto que se pueda mandar.";i.src=lector.result};
   lector.readAsDataURL(a);
 }
 $("adjuntar").onclick=()=>$("archivo").click();
 $("archivo").onchange=()=>{elegirFoto($("archivo").files[0]);$("archivo").value=""};
-$("quitar").onclick=()=>{fotos.delete(sel);previa()};
+$("quitar").onclick=()=>{fotos.delete(sel);pdfs.delete(sel);previa()};
 $("txt").onpaste=e=>{const a=[...e.clipboardData.files].find(f=>f.type.startsWith("image/"));if(a){e.preventDefault();elegirFoto(a)}};
 $("resp").onsubmit=enviar;
 $("txt").oninput=()=>borradores.set(sel,$("txt").value);
@@ -236,7 +240,7 @@ async function cargar(){
   chats=armar(data);$("estado").textContent="Actualizado "+hora(Date.now());pintar();
 }
 function adentro(){document.body.classList.add("dentro");cargar();clearInterval(reloj);reloj=setInterval(cargar,10000)}
-async function salir(){clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
+async function salir(){clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();pdfs.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
 async function entrar(){
   const pin=$("pin").value.trim();$("error").textContent="Verificando...";
   try{
