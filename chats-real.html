@@ -68,6 +68,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 #eimgs{display:flex;flex-wrap:wrap;gap:8px}.mini{display:flex;flex-direction:column;gap:4px;align-items:center}.mini img{height:80px;max-width:120px;object-fit:cover;border-radius:8px}#efallo{color:var(--pend)}
 @media(max-width:700px){#previa{order:-2}#txt{order:-1;flex-basis:100%}#enviar{margin-left:auto}}
 .m.espera{opacity:.65}.m.mal{border:2px solid var(--pend)}.m.mal small{color:var(--pend)}.m.mal .fila button{display:inline-block}
+.anuncio{display:flex;flex-direction:column;gap:2px;border-left:3px solid var(--acc);padding:2px 8px;margin:2px 0 6px}
 </style>
 </head>
 <body>
@@ -147,7 +148,7 @@ function pintar(){
     if(c.sin)der.append(el("span","num",c.nuevos||"•"));
     d.append(el("strong",null,c.n),der);
     b.append(d,el("span","ult",texto(c.m[c.m.length-1])),chip(c));
-    if(c.vuelve)b.append(el("span","tg","⏰ "+hora(c.vuelve)));if(cola.some(x=>x.tel==c.tel&&x.error))b.append(el("span","tg","⚠ No se envió"));return b}));
+    if(c.vuelve)b.append(el("span","tg","⏰ "+hora(c.vuelve)));if(c.m.some(m=>m.anuncio))b.append(el("span","tg","📣 Anuncio"));if(cola.some(x=>x.tel==c.tel&&x.error))b.append(el("span","tg","⚠ No se envió"));return b}));
   if(!ver.length)$("lista").append(el("p",null," No hay chats acá."));
   const c=chats.find(x=>x.tel==sel);
   $("resp").hidden=!c||c.queda<=0;$("nota").hidden=!c||c.queda>0;
@@ -170,6 +171,9 @@ function pintar(){
   caja.replaceChildren(...c.m.map(m=>{
     const d=el("div","m"+(m.direccion=="saliente"?" yo":""));
     d.append(el("small",null,(m.direccion=="saliente"?"Tándem":c.n)+" · "+hora(m.fecha)));
+    const an=m.anuncio;
+    if(an){const caja2=el("div","anuncio");caja2.append(el("strong",null,"📣 Vino de un anuncio"),el("span",null,an.titulo||an.texto||""));
+      if(/^https:\/\//.test(an.link||"")){const a=el("a",null,"Ver anuncio");a.href=an.link;a.target="_blank";a.rel="noopener noreferrer";caja2.append(a)}d.append(caja2)}
     const url=enlaces.get(m.media_id);
     if(url&&m.tipo=="document"){const a=el("a",null,"📄 "+(m.texto||"PDF"));a.href=url;a.target="_blank";a.rel="noopener";d.append(a)}
     else if(url&&m.tipo=="audio"){let a=sonidos.get(m.media_id);if(!a){a=el("audio",null);a.controls=true;a.className="rep";a.src=url;sonidos.set(m.media_id,a)}d.append(a)}
@@ -425,7 +429,7 @@ $("txt").onfocus=despertar;
 $("txt").oninput=()=>{if($("txt").value=="/"){$("txt").value="";abrirRapidas()}borradores.set(sel,$("txt").value)};
 $("txt").onkeydown=e=>{if(e.key=="Enter"&&!e.shiftKey&&matchMedia("(pointer:fine)").matches)enviar(e)}; // en la compu Enter envía
 async function cargar(){
-  const{data,error}=await sb.from("chat_mensajes").select("telefono,nombre,direccion,tipo,texto,fecha,media_id").order("fecha",{ascending:false}).limit(1000);
+  const{data,error}=await sb.from("chat_mensajes").select("telefono,nombre,direccion,tipo,texto,fecha,media_id,anuncio").order("fecha",{ascending:false}).limit(1000);
   if(error){$("estado").textContent="No se pudo actualizar. Si sigue, tocá Salir y entrá de nuevo.";return}
   const e=await sb.from("chat_estado").select("telefono,sin_atender,hasta,volver");
   if(!e.error)marcas=new Map(e.data.map(x=>[x.telefono,x]));
