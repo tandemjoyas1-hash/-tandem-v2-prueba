@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src https://vbkpczhbudktbkclqncy.supabase.co; img-src data: blob: https://vbkpczhbudktbkclqncy.supabase.co; media-src blob: https://vbkpczhbudktbkclqncy.supabase.co; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src 'self' https://vbkpczhbudktbkclqncy.supabase.co; img-src data: blob: https://vbkpczhbudktbkclqncy.supabase.co; media-src blob: https://vbkpczhbudktbkclqncy.supabase.co; form-action 'none'; base-uri 'none'">
 <title>Chats · Tándem (prueba)</title>
 <style>
 :root{--k:1;--bg:#efeae2;--card:#fff;--ink:#111b21;--mute:#54656f;--line:#d9dee0;--acc:#008069;--pend:#b4531c;--me:#d9fdd3}
@@ -292,13 +292,14 @@ function elegirFoto(a){
 let respuestas=[],editando=null,imagenes=[];
 const puedeUsar=()=>{const c=chats.find(x=>x.tel==sel);return !!c&&c.queda>0};
 function saludo(){const h=+new Intl.DateTimeFormat("es-AR",{timeZone:"America/Argentina/Cordoba",hour:"2-digit",hourCycle:"h23"}).format(new Date());return h>=5&&h<13?"Buen día":h>=13&&h<20?"Buenas tardes":"Buenas noches"}
-function miNombre(){let n="";try{n=localStorage.getItem("chatsNombre")||""}catch(e){}return n?n[0].toUpperCase()+n.slice(1).toLowerCase():"el equipo"}
+function miNombre(){let n="";try{n=localStorage.getItem("chatsNombre")||""}catch(e){}if(/^mauri$/i.test(n))return "Mauricio";return n?n[0].toUpperCase()+n.slice(1).toLowerCase():"el equipo"}
 const completar=t=>t.replaceAll("{saludo}",saludo()).replaceAll("{nombre}",miNombre());
 async function abrirRapidas(){
   $("rayuda").textContent=puedeUsar()?"Tocá una para cargarla; la revisás y apretás Enviar.":"Para usarlas abrí un chat que diga Activo. Acá podés editarlas.";
   if(!$("rapidas").open)$("rapidas").showModal();
   const{data,error}=await sb.from("chat_respuestas").select("id,grupo,titulo,texto,imagenes").order("grupo").order("titulo");
   if(error){$("rlista").replaceChildren(el("p",null,"No se pudieron traer. Probá de nuevo."));return}
+  await traerIniciales(data);
   respuestas=data;const partes=[];let grupo="";
   for(const x of data){
     if(x.grupo!=grupo){grupo=x.grupo;partes.push(el("h3",null,grupo))}
@@ -308,6 +309,15 @@ async function abrirRapidas(){
     const lapiz=boton("✏️",()=>editar(x));lapiz.setAttribute("aria-label","Editar "+x.titulo);
     fila.append(usar_,lapiz);partes.push(fila)}
   $("rlista").replaceChildren(...partes);
+}
+// Flyers cargados desde el chat con Claude ("repo:..."): se pasan una sola vez al almacén privado
+async function traerIniciales(filas){
+  for(const x of filas){if(!x.imagenes.some(p=>p.startsWith("repo:")))continue;
+    try{const rutas=[];for(const p of x.imagenes){if(!p.startsWith("repo:")){rutas.push(p);continue}
+        const f=await fetch(p.slice(5));if(!f.ok)throw 0;const ruta="resp/"+crypto.randomUUID()+".jpg";
+        const{error}=await sb.storage.from("chat-fotos").upload(ruta,await f.blob(),{contentType:"image/jpeg"});if(error)throw 0;rutas.push(ruta)}
+      const{error}=await sb.from("chat_respuestas").update({imagenes:rutas}).eq("id",x.id);if(!error)x.imagenes=rutas}
+    catch(e){$("rayuda").textContent="No se pudieron preparar las imágenes. Cerrá y volvé a abrir."}}
 }
 const aDatos=blob=>new Promise(ok=>{const l=new FileReader();l.onload=()=>ok(l.result);l.readAsDataURL(blob)});
 async function usar(x){
