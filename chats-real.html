@@ -228,7 +228,7 @@ function elegirFoto(a){
     i.onerror=()=>$("fallo").textContent="Ese archivo no es una foto que se pueda mandar.";i.src=lector.result};
   lector.readAsDataURL(a);
 }
-// Audio: se graba, se convierte a MP3 (lo acepta WhatsApp) y se escucha antes de enviar
+// Audio: se graba y se convierte a nota de voz (OGG/Opus); si el navegador no puede, a MP3
 let grab=null,pidiendo=false;
 function sacarAudio(tel){const a=audios.get(tel);if(a){URL.revokeObjectURL(a.url);audios.delete(tel)}}
 function conversor(){return window.lamejs?Promise.resolve():new Promise((ok,mal)=>{const x=el("script");x.src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js";
@@ -240,6 +240,31 @@ async function aMp3(blob){
   const cod=new lamejs.Mp3Encoder(1,b.sampleRate,48),partes=[];
   for(let i=0;i<n.length;i+=1152){const t=cod.encodeBuffer(n.subarray(i,i+1152));if(t.length)partes.push(t)}
   partes.push(cod.flush());return new Blob(partes,{type:"audio/mpeg"});
+}
+// Arma el archivo OGG (páginas con su control CRC) a partir de los paquetes Opus
+const CRC=Array.from({length:256},(_,i)=>{let c=i<<24;for(let k=0;k<8;k++)c=c&0x80000000?(c<<1)^0x04c11db7:c<<1;return c>>>0});
+function pagina(datos,tipo,pos,num){
+  const seg=Math.floor(datos.length/255)+1,p=new Uint8Array(27+seg+datos.length),v=new DataView(p.buffer);
+  p.set([79,103,103,83,0,tipo]);v.setBigUint64(6,BigInt(pos),true);v.setUint32(14,0x54414e44,true);v.setUint32(18,num,true);
+  p[26]=seg;p.fill(255,27,27+seg-1);p[27+seg-1]=datos.length%255;p.set(datos,27+seg);
+  let c=0;for(const b of p)c=((c<<8)^CRC[((c>>>24)^b)&255])>>>0;v.setUint32(22,c,true);return p;
+}
+async function aVoz(blob){
+  const conf={codec:"opus",sampleRate:48000,numberOfChannels:1,bitrate:32000};
+  if(!window.AudioEncoder||!(await AudioEncoder.isConfigSupported(conf)).supported)return null;
+  const ctx=new AudioContext({sampleRate:48000}),b=await ctx.decodeAudioData(await blob.arrayBuffer());ctx.close();
+  const x=b.getChannelData(0),paquetes=[];let falla=null;
+  const cod=new AudioEncoder({output:c=>{const d=new Uint8Array(c.byteLength);c.copyTo(d);paquetes.push(d)},error:e=>falla=e});
+  cod.configure(conf);
+  for(let i=0;i<x.length;i+=960){const t=new Float32Array(960);t.set(x.subarray(i,i+960));
+    const a=new AudioData({format:"f32-planar",sampleRate:48000,numberOfFrames:960,numberOfChannels:1,timestamp:i/48000*1e6,data:t});cod.encode(a);a.close()}
+  await cod.flush();cod.close();if(falla||!paquetes.length)throw falla||new Error("audio vacío");
+  const txt=new TextEncoder(),cab=new Uint8Array(19),v=new DataView(cab.buffer);
+  cab.set(txt.encode("OpusHead"));cab[8]=1;cab[9]=1;v.setUint16(10,312,true);v.setUint32(12,48000,true);
+  const et=new Uint8Array(21);et.set(txt.encode("OpusTags"));et[8]=5;et.set(txt.encode("chats"),12);
+  const partes=[pagina(cab,2,0,0),pagina(et,0,0,1)];
+  paquetes.forEach((d,i)=>partes.push(pagina(d,i==paquetes.length-1?4:0,(i+1)*960,i+2)));
+  return new Blob(partes,{type:"audio/ogg"});
 }
 async function grabar(){
   if(grab){grab.parar(false);return}
@@ -253,8 +278,8 @@ async function grabar(){
   rec.ondataavailable=e=>trozos.push(e.data);
   rec.onstop=async()=>{clearInterval(reloj2);flujo.getTracks().forEach(t=>t.stop());b.textContent="🎤";
     if(!tirar){b.disabled=true;b.textContent="…";
-      try{const mp3=await aMp3(new Blob(trozos,{type:rec.mimeType}));const url=URL.createObjectURL(mp3);
-        const datos=await new Promise(ok=>{const l=new FileReader();l.onload=()=>ok(l.result.split(",")[1]);l.readAsDataURL(mp3)});
+      try{const crudo=new Blob(trozos,{type:rec.mimeType});const listo=await aVoz(crudo).catch(()=>null)||await aMp3(crudo);const url=URL.createObjectURL(listo);
+        const datos=await new Promise(ok=>{const l=new FileReader();l.onload=()=>ok(l.result.split(",")[1]);l.readAsDataURL(listo)});
         fotos.delete(tel);pdfs.delete(tel);sacarAudio(tel);audios.set(tel,{url,datos});previa()}
       catch(e){$("fallo").textContent="No se pudo preparar el audio. Probá de nuevo."}
       b.disabled=false;b.textContent="🎤"}
