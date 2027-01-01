@@ -158,6 +158,7 @@ function pintar(){
     if(c.sin)der.append(el("span","num",c.nuevos||"•"));
     d.append(el("strong",null,c.n),der);
     b.append(d,el("span","ult",texto(c.m[c.m.length-1])),chip(c));
+    if(c.sin&&c.m[c.m.length-1].direccion=="entrante")b.append(el("span","tg",c.m.some(m=>m.direccion=="saliente")?"↩ Te respondió":"🆕 Nuevo"));
     if(c.vuelve)b.append(el("span","tg","⏰ "+hora(c.vuelve)));const conAn=c.m.filter(m=>m.anuncio).pop();if(conAn)b.append(el("span","tg","📣 "+nombreAnuncio(conAn.anuncio)));if(cola.some(x=>x.tel==c.tel&&x.error))b.append(el("span","tg","⚠ No se envió"));return b}));
   if(!ver.length)$("lista").append(el("p",null," No hay chats acá."));
   const c=chats.find(x=>x.tel==sel);
