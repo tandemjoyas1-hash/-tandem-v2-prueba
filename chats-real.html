@@ -461,15 +461,24 @@ $("buscar").oninput=()=>pintar();
 // Beatriz propone: el texto queda en el cuadro para revisarlo; no se envía solo
 $("sugerir").onclick=async()=>{
   const tel=sel,bt=$("sugerir");if(!tel)return;
+  if(fotos.has(tel)||pdfs.has(tel)||audios.has(tel)){$("fallo").textContent="Quite los adjuntos (✕ Borrar todo) para pedir una sugerencia.";return}
   if($("txt").value.trim()){$("fallo").textContent="Borre el texto del cuadro para pedir una sugerencia.";return}
   bt.disabled=true;$("fallo").textContent="✨ Beatriz está pensando…";
-  let texto="",falla="Beatriz no respondió. Probá de nuevo.";
+  let texto="",juego=null,falla="Beatriz no respondió. Probá de nuevo.";
   try{const{data,error}=await sb.functions.invoke("chats-sugerir",{body:{telefono:tel}});
-    if(error){try{falla=(await error.context.json()).error||falla}catch(y){}}else texto=data.texto||""}catch(y){}
+    if(error){try{falla=(await error.context.json()).error||falla}catch(y){}}else{texto=data.texto||"";juego=data.flyers||null}}catch(y){}
   bt.disabled=false;
   const ocupado=(sel==tel?$("txt").value:borradores.get(tel)||"").trim();
-  if(texto&&!ocupado){borradores.set(tel,texto);if(sel==tel)$("txt").value=texto}
-  if(sel==tel){$("fallo").textContent=texto?"":falla;previa()}
+  let aviso=texto?"":falla;
+  if(texto&&!ocupado){borradores.set(tel,texto);if(sel==tel)$("txt").value=texto;
+    // Si Beatriz propone flyers, quedan adjuntos para revisar antes de enviar
+    if(juego&&!fotos.has(tel)&&!pdfs.has(tel)&&!audios.has(tel)){
+      try{const{data,error}=await sb.from("chat_respuestas").select("id,grupo,titulo,texto,imagenes").order("grupo").order("titulo");if(error)throw 0;
+        const x=data.find(r=>r.grupo=="Solo flyers"&&r.titulo==juego);if(!x)throw 0;await traerIniciales([x]);
+        const datos=[];for(const ruta of x.imagenes){const d=await sb.storage.from("chat-fotos").download(ruta);if(d.error)throw 0;datos.push(await aDatos(d.data))}
+        fotos.set(tel,datos)}
+      catch(y){aviso="No se pudieron adjuntar los flyers. Agréguelos desde ⚡ → Solo flyers."}}}
+  if(sel==tel){$("fallo").textContent=aviso;previa()}
 };
 // El "atrás" del teléfono: desde un chat vuelve a la lista; desde la lista hay que apretarlo dos veces para salir
 addEventListener("click",()=>{if(document.body.classList.contains("dentro")&&!history.state)history.pushState({v:"lista"},"")},true);
