@@ -66,6 +66,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 .vent>*{flex:none}.vent label{display:block}.vent input:not([type=file]),.vent select,.vent textarea{display:block;width:100%;box-sizing:border-box;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px}
 .fila{display:flex;gap:8px;justify-content:space-between;align-items:center}.vent h3{margin:10px 0 4px;color:var(--mute);font-size:calc(14.5px*var(--k))}#rlista .fila{margin-bottom:6px}.usar{flex:1;min-width:0;text-align:left}.usar small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
 #eimgs{display:flex;flex-wrap:wrap;gap:8px}.mini{display:flex;flex-direction:column;gap:4px;align-items:center}.mini img{height:80px;max-width:120px;object-fit:cover;border-radius:8px}#efallo{color:var(--pend)}
+.ensenar{display:block;margin-top:6px;padding:4px 8px;font-size:12px;opacity:.75}
 #vaciar{order:-3;margin-left:auto;flex-basis:100%}#resp:has(#txt:placeholder-shown):has(#previa[hidden]) #vaciar{display:none}
 @media(max-width:700px){#previa{order:-2}#txt{order:-1;flex-basis:100%}#enviar{margin-left:auto}}
 .m.espera{opacity:.65}.m.mal{border:2px solid var(--pend)}.m.mal small{color:var(--pend)}.m.mal .fila button{display:inline-block}
@@ -92,7 +93,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <dialog id="rapidas" class="vent"><div class="fila"><strong>⚡ Respuestas rápidas</strong><button type="button" id="rcerrar">Cerrar</button></div><small id="rayuda"></small><div id="rlista"></div><button type="button" class="pri" id="nueva">+ Nueva respuesta</button></dialog>
 <dialog id="editor" class="vent"><strong>Respuesta rápida</strong>
-  <label>Grupo <select id="egrupo"><option>Saludos</option><option>Catálogos</option><option>Talles</option><option>Pagos y envíos</option><option>Otros</option></select></label>
+  <label>Grupo <select id="egrupo"><option>Saludos</option><option>Catálogos</option><option>Talles</option><option>Pagos y envíos</option><option>Otros</option><option>Beatriz</option></select></label>
   <label>Nombre <input id="etitulo" maxlength="60" placeholder="Ej: Catálogo anillos"></label>
   <label>Texto <textarea id="etexto" rows="6" maxlength="4000"></textarea></label>
   <small>{saludo} se cambia solo por buen día, tardes o noches, y {nombre} por tu nombre. Con una línea --- sale primero lo de arriba, después las fotos y al final lo de abajo.</small>
@@ -198,6 +199,10 @@ function pintar(){
     else if(url){const i=el("img");i.src=url;i.alt="Foto";i.onload=()=>{if(abajo)caja.scrollTop=1e7};d.append(i);if(m.texto)d.append(el("span",null,m.texto))}
     else if(/^\d+$/.test(m.media_id||""))d.append(...archivo(m));
     else d.append(el("span",null,texto(m)));
+    // Guardar una respuesta que salió bien como modelo para Beatriz (se revisa y se toca Guardar)
+    if(m.direccion=="saliente"&&m.tipo=="text"&&(m.texto||"").length>25){const b=boton("⭐ Enseñar a Beatriz",()=>{
+      const previo=c.m.slice(0,c.m.indexOf(m)).filter(x=>x.direccion=="entrante"&&x.tipo=="text"&&x.texto).pop();
+      editar(null);$("egrupo").value="Beatriz";$("etitulo").value=(previo?previo.texto:m.texto).slice(0,60);$("etexto").value=m.texto},"ensenar");d.append(b)}
     return d}),...mios.map(burbuja));
   if(abajo)caja.scrollTop=1e7;
   const ultimos=(tipo,n)=>c.m.filter(m=>m.tipo==tipo&&/^\d+$/.test(m.media_id||"")).slice(-n);
