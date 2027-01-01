@@ -87,7 +87,7 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 </div>
 <main>
   <aside><nav id="filtros"></nav><div id="lista" style="flex:1"></div><div id="pie"><button type="button" id="letra"></button><button type="button" id="misresp">⚡ Mis respuestas</button></div></aside>
-  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><button type="button" id="vaciar">✕ Borrar todo</button><div id="previa" hidden><img id="mini" alt="Foto a enviar"><span id="cuantas"></span><span id="nombrepdf"></span><audio id="oir" controls></audio><button type="button" id="quitar">Quitar</button></div><input type="file" id="archivo" accept="image/*,application/pdf" hidden><button type="button" id="adjuntar" title="Adjuntar foto o PDF" aria-label="Adjuntar foto o PDF">📎</button><button type="button" id="grabar" title="Grabar audio" aria-label="Grabar audio">🎤</button><button type="button" id="rayo" title="Respuestas rápidas" aria-label="Respuestas rápidas">⚡</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
+  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><button type="button" id="vaciar">✕ Borrar todo</button><div id="previa" hidden><img id="mini" alt="Foto a enviar"><span id="cuantas"></span><span id="nombrepdf"></span><audio id="oir" controls></audio><button type="button" id="quitar">Quitar</button></div><input type="file" id="archivo" accept="image/*,application/pdf" hidden><button type="button" id="adjuntar" title="Adjuntar foto o PDF" aria-label="Adjuntar foto o PDF">📎</button><button type="button" id="grabar" title="Grabar audio" aria-label="Grabar audio">🎤</button><button type="button" id="rayo" title="Respuestas rápidas" aria-label="Respuestas rápidas">⚡</button><button type="button" id="sugerir" title="Que Beatriz proponga una respuesta" aria-label="Sugerir respuesta">✨</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <dialog id="rapidas" class="vent"><div class="fila"><strong>⚡ Respuestas rápidas</strong><button type="button" id="rcerrar">Cerrar</button></div><small id="rayuda"></small><div id="rlista"></div><button type="button" class="pri" id="nueva">+ Nueva respuesta</button></dialog>
@@ -455,6 +455,19 @@ $("vaciar").onclick=()=>{$("txt").value="";borradores.delete(sel);fotos.delete(s
 $("quitar").onclick=()=>{fotos.delete(sel);pdfs.delete(sel);sacarAudio(sel);previa()};
 $("txt").onpaste=e=>{const a=[...e.clipboardData.files].find(f=>f.type.startsWith("image/"));if(a){e.preventDefault();elegirFoto(a)}};
 $("resp").onsubmit=enviar;
+// Beatriz propone: el texto queda en el cuadro para revisarlo; no se envía solo
+$("sugerir").onclick=async()=>{
+  const tel=sel,bt=$("sugerir");if(!tel)return;
+  if($("txt").value.trim()){$("fallo").textContent="Borre el texto del cuadro para pedir una sugerencia.";return}
+  bt.disabled=true;$("fallo").textContent="✨ Beatriz está pensando…";
+  let texto="",falla="Beatriz no respondió. Probá de nuevo.";
+  try{const{data,error}=await sb.functions.invoke("chats-sugerir",{body:{telefono:tel}});
+    if(error){try{falla=(await error.context.json()).error||falla}catch(y){}}else texto=data.texto||""}catch(y){}
+  bt.disabled=false;
+  const ocupado=(sel==tel?$("txt").value:borradores.get(tel)||"").trim();
+  if(texto&&!ocupado){borradores.set(tel,texto);if(sel==tel)$("txt").value=texto}
+  if(sel==tel){$("fallo").textContent=texto?"":falla;previa()}
+};
 // El "atrás" del teléfono: desde un chat vuelve a la lista; desde la lista hay que apretarlo dos veces para salir
 addEventListener("click",()=>{if(document.body.classList.contains("dentro")&&!history.state)history.pushState({v:"lista"},"")},true);
 addEventListener("popstate",e=>{
