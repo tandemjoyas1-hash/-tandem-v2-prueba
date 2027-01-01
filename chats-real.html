@@ -462,6 +462,11 @@ $("vaciar").onclick=()=>{$("txt").value="";borradores.delete(sel);fotos.delete(s
 $("quitar").onclick=()=>{fotos.delete(sel);pdfs.delete(sel);sacarAudio(sel);previa()};
 $("txt").onpaste=e=>{const a=[...e.clipboardData.files].find(f=>f.type.startsWith("image/"));if(a){e.preventDefault();elegirFoto(a)}};
 $("resp").onsubmit=enviar;
+// El cuadro de respuesta crece con el texto (hasta casi media pantalla), tanto al escribir como al cargarlo
+{const t=$("txt"),v=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value");
+  const alto=()=>{t.style.height="auto";if(t.scrollHeight)t.style.height=Math.min(t.scrollHeight+3,innerHeight*.45)+"px"};
+  Object.defineProperty(t,"value",{get(){return v.get.call(this)},set(x){v.set.call(this,x);requestAnimationFrame(alto)}});
+  t.addEventListener("input",alto);addEventListener("resize",alto)}
 $("buscar").oninput=()=>pintar();
 // Beatriz propone: el texto queda en el cuadro para revisarlo; no se envía solo
 $("sugerir").onclick=async()=>{
