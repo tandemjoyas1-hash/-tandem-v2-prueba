@@ -62,6 +62,11 @@ button.gris{background:var(--line)}
 #nota{padding:10px 14px;background:var(--card);border-top:1px solid var(--line);color:var(--mute)}
 body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar{display:none}
 #visor{width:100%;height:100%;max-width:100%;max-height:100%;margin:0;padding:10px;border:0;background:#000e}#visor[open]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}#visor img{max-width:100%;max-height:calc(100% - 60px);object-fit:contain}#msgs img{cursor:zoom-in}
+.vent{width:min(94vw,520px);max-height:90vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--card);color:inherit;padding:14px}.vent[open]{display:flex;flex-direction:column;gap:10px}.vent::backdrop{background:#0008}
+.vent>*{flex:none}.vent label{display:block}.vent input:not([type=file]),.vent select,.vent textarea{display:block;width:100%;box-sizing:border-box;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px}
+.fila{display:flex;gap:8px;justify-content:space-between;align-items:center}.vent h3{margin:10px 0 4px;color:var(--mute);font-size:calc(14.5px*var(--k))}#rlista .fila{margin-bottom:6px}.usar{flex:1;min-width:0;text-align:left}.usar small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
+#eimgs{display:flex;flex-wrap:wrap;gap:8px}.mini{display:flex;flex-direction:column;gap:4px;align-items:center}.mini img{height:80px;max-width:120px;object-fit:cover;border-radius:8px}#efallo{color:var(--pend)}
+@media(max-width:700px){#previa{order:-2}#txt{order:-1;flex-basis:100%}#enviar{margin-left:auto}}
 </style>
 </head>
 <body>
@@ -77,10 +82,19 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
   <div id="error" role="alert"></div>
 </div>
 <main>
-  <aside><nav id="filtros"></nav><div id="lista" style="flex:1"></div><div id="pie"><button type="button" id="letra"></button></div></aside>
-  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><div id="previa" hidden><img id="mini" alt="Foto a enviar"><span id="nombrepdf"></span><audio id="oir" controls></audio><button type="button" id="quitar">Quitar</button></div><input type="file" id="archivo" accept="image/*,application/pdf" hidden><button type="button" id="adjuntar" title="Adjuntar foto o PDF" aria-label="Adjuntar foto o PDF">📎</button><button type="button" id="grabar" title="Grabar audio" aria-label="Grabar audio">🎤</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
+  <aside><nav id="filtros"></nav><div id="lista" style="flex:1"></div><div id="pie"><button type="button" id="letra"></button><button type="button" id="misresp">⚡ Mis respuestas</button></div></aside>
+  <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><div id="previa" hidden><img id="mini" alt="Foto a enviar"><span id="cuantas"></span><span id="nombrepdf"></span><audio id="oir" controls></audio><button type="button" id="quitar">Quitar</button></div><input type="file" id="archivo" accept="image/*,application/pdf" hidden><button type="button" id="adjuntar" title="Adjuntar foto o PDF" aria-label="Adjuntar foto o PDF">📎</button><button type="button" id="grabar" title="Grabar audio" aria-label="Grabar audio">🎤</button><button type="button" id="rayo" title="Respuestas rápidas" aria-label="Respuestas rápidas">⚡</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<dialog id="rapidas" class="vent"><div class="fila"><strong>⚡ Respuestas rápidas</strong><button type="button" id="rcerrar">Cerrar</button></div><small id="rayuda"></small><div id="rlista"></div><button type="button" class="pri" id="nueva">+ Nueva respuesta</button></dialog>
+<dialog id="editor" class="vent"><strong>Respuesta rápida</strong>
+  <label>Grupo <select id="egrupo"><option>Saludos</option><option>Catálogos</option><option>Talles</option><option>Pagos y envíos</option><option>Otros</option></select></label>
+  <label>Nombre <input id="etitulo" maxlength="60" placeholder="Ej: Catálogo anillos"></label>
+  <label>Texto <textarea id="etexto" rows="6" maxlength="4000"></textarea></label>
+  <small>{saludo} se cambia solo por buen día, tardes o noches, y {nombre} por tu nombre.</small>
+  <div id="eimgs"></div><input type="file" id="earchivo" accept="image/*" multiple hidden><button type="button" id="eagregar">🖼️ Agregar imágenes</button>
+  <div id="efallo" role="alert"></div>
+  <div class="fila"><button type="button" id="eborrar">Borrar</button><button type="button" id="ecancelar">Cancelar</button><button type="button" class="pri" id="eguardar">Guardar</button></div></dialog>
 <dialog id="visor"><img id="grande" alt="Foto en grande"><button type="button" id="cerrar">Cerrar</button></dialog>
 <script>
 "use strict";
@@ -200,21 +214,32 @@ async function bajar(id){
 }
 async function enviar(e){
   e.preventDefault();
-  const tel=sel,texto=$("txt").value.trim(),foto=fotos.get(tel),pdf=pdfs.get(tel),aud=audios.get(tel);if((!texto&&!foto&&!pdf&&!aud)||!tel||enviando||grab)return;
+  const tel=sel,texto=$("txt").value.trim(),lista=fotos.get(tel),foto=lista&&lista[0],pdf=pdfs.get(tel),aud=audios.get(tel);if((!texto&&!foto&&!pdf&&!aud)||!tel||enviando||grab)return;
   enviando=true;$("enviar").disabled=true;$("enviar").textContent="Enviando…";$("fallo").textContent="";
   let falla="";
-  try{
-    const{error}=await sb.functions.invoke("chats-enviar",{body:{telefono:tel,texto:aud?"":texto,audio:aud&&aud.datos,imagen:foto?foto.split(",")[1]:undefined,pdf:pdf&&pdf.datos,nombre:pdf&&pdf.nombre}});
-    if(error){falla="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar.";try{falla=(await error.context.json()).error||falla}catch(x){}}
-  }catch(x){falla="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar."}
+  const dudoso="No se pudo confirmar el envío. Fijate en WhatsApp antes de reenviar.";
+  const mandar=async body=>{
+    try{const{error}=await sb.functions.invoke("chats-enviar",{body:{telefono:tel,...body}});
+      if(!error)return "";try{return (await error.context.json()).error||dudoso}catch(x){return dudoso}}
+    catch(x){return dudoso}};
+  const limpiarTexto=()=>{borradores.delete(tel);if(sel==tel)$("txt").value=""};
+  if(aud){ // el audio va solo: lo escrito queda para mandarlo aparte
+    falla=await mandar({texto:"",audio:aud.datos});if(!falla)sacarAudio(tel)}
+  else if(pdf){falla=await mandar({texto,pdf:pdf.datos,nombre:pdf.nombre});if(!falla){pdfs.delete(tel);limpiarTexto()}}
+  else if(lista){
+    let pie=texto;
+    if(pie.length>1024){falla=await mandar({texto:pie});if(!falla){pie="";limpiarTexto()}}
+    while(!falla&&lista.length){falla=await mandar({texto:pie,imagen:lista[0].split(",")[1]});
+      if(!falla){lista.shift();if(pie){pie="";limpiarTexto()}}}
+    if(!lista.length)fotos.delete(tel)}
+  else{falla=await mandar({texto});if(!falla)limpiarTexto()}
   enviando=false;$("enviar").disabled=false;$("enviar").textContent="Enviar";
-  if(falla){if(sel==tel)$("fallo").textContent=falla;return}
-  // El audio va solo: lo que esté escrito queda para mandarlo aparte
-  if(aud){sacarAudio(tel);if(sel==tel)previa()}else{borradores.delete(tel);fotos.delete(tel);pdfs.delete(tel);if(sel==tel){$("txt").value="";previa()}}
-  await cargar();$("msgs").scrollTop=1e7;
+  if(sel==tel){previa();if(falla)$("fallo").textContent=falla}
+  await cargar();if(!falla)$("msgs").scrollTop=1e7;
 }
 function previa(){const f=fotos.get(sel),d=pdfs.get(sel),a=audios.get(sel);$("previa").hidden=!f&&!d&&!a;$("oir").hidden=!a;
-  if(!a)$("oir").removeAttribute("src");else if($("oir").getAttribute("src")!=a.url)$("oir").src=a.url;$("mini").hidden=!f;$("nombrepdf").textContent=d?"📄 "+d.nombre:"";if(f)$("mini").src=f;else $("mini").removeAttribute("src")}
+  if(!a)$("oir").removeAttribute("src");else if($("oir").getAttribute("src")!=a.url)$("oir").src=a.url;$("mini").hidden=!f;$("nombrepdf").textContent=d?"📄 "+d.nombre:"";if(f)$("mini").src=f[0];else $("mini").removeAttribute("src");
+  $("cuantas").textContent=f&&f.length>1?f.length+" fotos":""}
 // La foto se achica antes de mandarla (WhatsApp acepta hasta 5 MB)
 function elegirFoto(a){
   const tel=sel;if(!a||!tel)return;
@@ -224,10 +249,92 @@ function elegirFoto(a){
   const lector=new FileReader();lector.onload=()=>{const i=new Image();
     i.onload=()=>{const k=Math.min(1,1600/Math.max(i.width,i.height)),c=el("canvas");c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);
       const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);
-      pdfs.delete(tel);sacarAudio(tel);fotos.set(tel,c.toDataURL("image/jpeg",.85));$("fallo").textContent="";previa()};
+      pdfs.delete(tel);sacarAudio(tel);fotos.set(tel,[c.toDataURL("image/jpeg",.85)]);$("fallo").textContent="";previa()};
     i.onerror=()=>$("fallo").textContent="Ese archivo no es una foto que se pueda mandar.";i.src=lector.result};
   lector.readAsDataURL(a);
 }
+// ---- Respuestas rápidas ----
+let respuestas=[],editando=null,imagenes=[];
+const puedeUsar=()=>{const c=chats.find(x=>x.tel==sel);return !!c&&c.queda>0};
+function saludo(){const h=+new Intl.DateTimeFormat("es-AR",{timeZone:"America/Argentina/Cordoba",hour:"2-digit",hourCycle:"h23"}).format(new Date());return h>=5&&h<13?"Buen día":h>=13&&h<20?"Buenas tardes":"Buenas noches"}
+function miNombre(){let n="";try{n=localStorage.getItem("chatsNombre")||""}catch(e){}return n?n[0].toUpperCase()+n.slice(1).toLowerCase():"el equipo"}
+const completar=t=>t.replaceAll("{saludo}",saludo()).replaceAll("{nombre}",miNombre());
+async function abrirRapidas(){
+  $("rayuda").textContent=puedeUsar()?"Tocá una para cargarla; la revisás y apretás Enviar.":"Para usarlas abrí un chat que diga Activo. Acá podés editarlas.";
+  if(!$("rapidas").open)$("rapidas").showModal();
+  const{data,error}=await sb.from("chat_respuestas").select("id,grupo,titulo,texto,imagenes").order("grupo").order("titulo");
+  if(error){$("rlista").replaceChildren(el("p",null,"No se pudieron traer. Probá de nuevo."));return}
+  respuestas=data;const partes=[];let grupo="";
+  for(const x of data){
+    if(x.grupo!=grupo){grupo=x.grupo;partes.push(el("h3",null,grupo))}
+    const fila=el("div","fila");
+    const usar_=boton(null,()=>puedeUsar()?usar(x):editar(x),"usar");
+    usar_.append(el("strong",null,x.titulo+(x.imagenes.length?"  🖼️"+x.imagenes.length:"")),el("small",null,x.texto));
+    const lapiz=boton("✏️",()=>editar(x));lapiz.setAttribute("aria-label","Editar "+x.titulo);
+    fila.append(usar_,lapiz);partes.push(fila)}
+  $("rlista").replaceChildren(...partes);
+}
+const aDatos=blob=>new Promise(ok=>{const l=new FileReader();l.onload=()=>ok(l.result);l.readAsDataURL(blob)});
+async function usar(x){
+  const tel=sel;$("rapidas").close();$("fallo").textContent=x.imagenes.length?"Cargando imágenes…":"";
+  const datos=[];
+  for(const ruta of x.imagenes){const{data,error}=await sb.storage.from("chat-fotos").download(ruta);
+    if(error){if(sel==tel)$("fallo").textContent="No se pudieron traer las imágenes. Probá de nuevo.";return}
+    datos.push(await aDatos(data))}
+  if(datos.length){pdfs.delete(tel);sacarAudio(tel);fotos.set(tel,datos)}
+  const antes=(sel==tel?$("txt").value:borradores.get(tel)||"").trim(),t=[antes,completar(x.texto)].filter(Boolean).join("\n");
+  borradores.set(tel,t);if(sel==tel){$("txt").value=t;$("fallo").textContent="";previa()}
+}
+function pintarImagenes(){
+  $("eimgs").replaceChildren(...imagenes.map((im,i)=>{const d=el("div","mini"),img=el("img");img.alt="Imagen "+(i+1);if(im.ver)img.src=im.ver;d.append(img,boton("Quitar",()=>{imagenes.splice(i,1);pintarImagenes()}));return d}));
+}
+async function editar(x){
+  editando=x;$("egrupo").value=x?x.grupo:"Saludos";$("etitulo").value=x?x.titulo:"";$("etexto").value=x?x.texto:"";$("efallo").textContent="";$("eborrar").hidden=!x;
+  imagenes=(x?x.imagenes:[]).map(ruta=>({ruta}));pintarImagenes();$("editor").showModal();
+  if(imagenes.length){const mias=imagenes,f=await sb.storage.from("chat-fotos").createSignedUrls(x.imagenes,3600);
+    (f.data||[]).forEach(u=>{const im=mias.find(i=>i.ruta==u.path);if(im)im.ver=u.signedUrl});if(mias===imagenes)pintarImagenes()}
+}
+function achicar(archivo){return new Promise((ok,mal)=>{const url=URL.createObjectURL(archivo),i=new Image();
+  i.onload=()=>{const k=Math.min(1,1600/Math.max(i.width,i.height)),c=el("canvas");c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);
+    const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(url);c.toBlob(b=>b?ok(b):mal(),"image/jpeg",.85)};
+  i.onerror=()=>{URL.revokeObjectURL(url);mal()};i.src=url})}
+async function sumarImagenes(archivos){
+  for(const a of archivos){if(imagenes.length>=6){$("efallo").textContent="Hasta 6 imágenes por respuesta.";break}
+    try{const blob=await achicar(a);imagenes.push({blob,ver:await aDatos(blob)})}catch(e){$("efallo").textContent="Un archivo no era una imagen."}}
+  pintarImagenes();
+}
+async function guardar(){
+  const titulo=$("etitulo").value.trim(),t=$("etexto").value.trim();
+  if(!titulo||(!t&&!imagenes.length)){$("efallo").textContent="Poné un nombre y un texto o una imagen.";return}
+  $("eguardar").disabled=true;$("efallo").textContent="Guardando…";
+  const rutas=[];let mal=false;
+  for(const im of imagenes){
+    if(!im.ruta){const ruta="resp/"+crypto.randomUUID()+".jpg";const{error}=await sb.storage.from("chat-fotos").upload(ruta,im.blob,{contentType:"image/jpeg"});if(error){mal=true;break}im.ruta=ruta}
+    rutas.push(im.ruta)}
+  if(!mal){const fila={grupo:$("egrupo").value,titulo,texto:t,imagenes:rutas,updated_at:new Date().toISOString()};
+    const res=editando?await sb.from("chat_respuestas").update(fila).eq("id",editando.id):await sb.from("chat_respuestas").insert(fila);mal=!!res.error}
+  $("eguardar").disabled=false;
+  if(mal){$("efallo").textContent="No se pudo guardar. Probá de nuevo.";return}
+  const sobran=editando?editando.imagenes.filter(x=>!rutas.includes(x)):[];
+  if(sobran.length)await sb.storage.from("chat-fotos").remove(sobran);
+  $("editor").close();abrirRapidas();
+}
+async function borrar(){
+  if(!editando||!confirm("¿Borrar la respuesta «"+editando.titulo+"»? No se puede deshacer."))return;
+  const{error}=await sb.from("chat_respuestas").delete().eq("id",editando.id);
+  if(error){$("efallo").textContent="No se pudo borrar.";return}
+  if(editando.imagenes.length)await sb.storage.from("chat-fotos").remove(editando.imagenes);
+  $("editor").close();abrirRapidas();
+}
+$("rayo").onclick=$("misresp").onclick=abrirRapidas;
+$("rcerrar").onclick=()=>$("rapidas").close();
+$("nueva").onclick=()=>editar(null);
+$("ecancelar").onclick=()=>$("editor").close();
+$("eguardar").onclick=guardar;
+$("eborrar").onclick=borrar;
+$("eagregar").onclick=()=>$("earchivo").click();
+$("earchivo").onchange=()=>{const a=[...$("earchivo").files];$("earchivo").value="";sumarImagenes(a)};
+
 // Audio: se graba y se convierte a nota de voz (OGG/Opus); si el navegador no puede, a MP3
 let grab=null,pidiendo=false;
 function sacarAudio(tel){const a=audios.get(tel);if(a){URL.revokeObjectURL(a.url);audios.delete(tel)}}
@@ -292,7 +399,7 @@ $("archivo").onchange=()=>{elegirFoto($("archivo").files[0]);$("archivo").value=
 $("quitar").onclick=()=>{fotos.delete(sel);pdfs.delete(sel);sacarAudio(sel);previa()};
 $("txt").onpaste=e=>{const a=[...e.clipboardData.files].find(f=>f.type.startsWith("image/"));if(a){e.preventDefault();elegirFoto(a)}};
 $("resp").onsubmit=enviar;
-$("txt").oninput=()=>borradores.set(sel,$("txt").value);
+$("txt").oninput=()=>{if($("txt").value=="/"){$("txt").value="";abrirRapidas()}borradores.set(sel,$("txt").value)};
 $("txt").onkeydown=e=>{if(e.key=="Enter"&&!e.shiftKey&&matchMedia("(pointer:fine)").matches)enviar(e)}; // en la compu Enter envía
 async function cargar(){
   const{data,error}=await sb.from("chat_mensajes").select("telefono,nombre,direccion,tipo,texto,fecha,media_id").order("fecha",{ascending:false}).limit(1000);
@@ -305,7 +412,7 @@ async function cargar(){
   chats=armar(data);$("estado").textContent="Actualizado "+hora(Date.now());pintar();
 }
 function adentro(){document.body.classList.add("dentro");cargar();clearInterval(reloj);reloj=setInterval(cargar,10000)}
-async function salir(){clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();pdfs.clear();if(grab)grab.parar(true);audios.forEach(a=>URL.revokeObjectURL(a.url));audios.clear();sonidos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
+async function salir(){$("rapidas").close();$("editor").close();clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;borradores.clear();fotos.clear();pdfs.clear();if(grab)grab.parar(true);audios.forEach(a=>URL.revokeObjectURL(a.url));audios.clear();sonidos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
 async function entrar(){
   const pin=$("pin").value.trim();$("error").textContent="Verificando...";
   try{
@@ -315,6 +422,7 @@ async function entrar(){
     if(j.usuario.rol!="ADMIN"){$("error").textContent="Esta pantalla es solo para administradores.";return}
     const{error}=await sb.auth.setSession({access_token:j.access_token,refresh_token:j.refresh_token});
     if(error){$("error").textContent="No se pudo iniciar sesión.";return}
+    try{localStorage.setItem("chatsNombre",$("usuario").selectedOptions[0].textContent.trim().split(" ")[0])}catch(e){}
     $("pin").value="";$("error").textContent="";adentro();
   }catch(e){$("error").textContent="No se pudo conectar. Probá de nuevo."}
 }
