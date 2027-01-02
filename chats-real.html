@@ -67,7 +67,11 @@ body:not(.dentro) main,body:not(.dentro) #salir{display:none}body.dentro #entrar
 .fila{display:flex;gap:8px;justify-content:space-between;align-items:center}.vent h3{margin:10px 0 4px;color:var(--mute);font-size:calc(14.5px*var(--k))}#rlista .fila{margin-bottom:6px}.usar{flex:1;min-width:0;text-align:left}.usar small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
 #eimgs{display:flex;flex-wrap:wrap;gap:8px}.mini{display:flex;flex-direction:column;gap:4px;align-items:center}.mini img{height:80px;max-width:120px;object-fit:cover;border-radius:8px}#efallo{color:var(--pend)}
 .ensenar{display:block;margin-top:6px;padding:4px 8px;font-size:12px;opacity:.75}
-body:not(.admin) :is(#nueva,.lapiz,.ensenar){display:none}
+body:not(.admin) :is(#nueva,.lapiz,.ensenar,#versaber){display:none}
+#saber{width:min(96vw,640px);font-size:calc(16px*var(--k))}#saber summary{cursor:pointer;font-weight:700;padding:6px 0}#saber li{margin-bottom:4px}
+.bloque{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.tarjeta{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px}.tarjeta p{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0}
+#presp{white-space:pre-wrap;overflow-wrap:anywhere}#presp:not(:empty){background:var(--me);border-radius:10px;padding:8px 10px}
 #vaciar{order:-3;margin-left:auto;flex-basis:100%}#resp:has(#txt:placeholder-shown):has(#previa[hidden]) #vaciar{display:none}
 @media(max-width:700px){#previa{order:-2}#txt{order:-1;flex-basis:100%}#enviar{margin-left:auto}}
 .m.espera{opacity:.65}.m.mal{border:2px solid var(--pend)}.m.mal small{color:var(--pend)}.m.mal .fila button{display:inline-block}
@@ -88,11 +92,27 @@ body:not(.admin) :is(#nueva,.lapiz,.ensenar){display:none}
   <div id="error" role="alert"></div>
 </div>
 <main>
-  <aside><nav id="filtros"></nav><input type="search" id="buscar" placeholder="🔍 Buscar nombre o número" aria-label="Buscar chat" autocomplete="off" style="margin:8px;padding:10px;border:1px solid var(--line);border-radius:10px;font:inherit;background:inherit;color:inherit"><div id="lista" style="flex:1"></div><div id="pie"><button type="button" id="letra"></button><button type="button" id="misresp">⚡ Mis respuestas</button></div></aside>
+  <aside><nav id="filtros"></nav><input type="search" id="buscar" placeholder="🔍 Buscar nombre o número" aria-label="Buscar chat" autocomplete="off" style="margin:8px;padding:10px;border:1px solid var(--line);border-radius:10px;font:inherit;background:inherit;color:inherit"><div id="lista" style="flex:1"></div><div id="pie"><button type="button" id="letra"></button><button type="button" id="misresp">⚡ Mis respuestas</button><button type="button" id="versaber">🧠 Beatriz</button></div></aside>
   <section><div id="cab"></div><div id="msgs"></div><form id="resp" hidden><button type="button" id="vaciar">✕ Borrar todo</button><div id="previa" hidden><img id="mini" alt="Foto a enviar"><span id="cuantas"></span><span id="nombrepdf"></span><audio id="oir" controls></audio><button type="button" id="quitar">Quitar</button></div><input type="file" id="archivo" accept="image/*,application/pdf" hidden><button type="button" id="adjuntar" title="Adjuntar foto o PDF" aria-label="Adjuntar foto o PDF">📎</button><button type="button" id="grabar" title="Grabar audio" aria-label="Grabar audio">🎤</button><button type="button" id="rayo" title="Respuestas rápidas" aria-label="Respuestas rápidas">⚡</button><button type="button" id="sugerir" title="Que Beatriz proponga una respuesta" aria-label="Sugerir respuesta">✨</button><textarea id="txt" rows="2" maxlength="4000" placeholder="Escribí tu respuesta" aria-label="Respuesta"></textarea><button class="pri" id="enviar">Enviar</button><div id="fallo" role="alert"></div></form><div id="nota" hidden>Chat cerrado: pasaron más de 24 h. Contestá desde WhatsApp.</div></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <dialog id="rapidas" class="vent"><div class="fila"><strong>⚡ Respuestas rápidas</strong><button type="button" id="rcerrar">Cerrar</button></div><small id="rayuda"></small><div id="rlista"></div><button type="button" class="pri" id="nueva">+ Nueva respuesta</button></dialog>
+<dialog id="saber" class="vent"><div class="fila"><strong>🧠 Lo que sabe Beatriz</strong><button type="button" id="scerrar">Cerrar</button></div>
+  <div class="bloque"><strong>Probar a Beatriz</strong><small>Escriba como si fuera un cliente. No se envía nada a nadie.</small>
+    <textarea id="ptxt" rows="2" maxlength="500" placeholder="Ej: Hola, ¿cuánto salen los anillos?"></textarea>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="potra" style="width:auto"> El cliente es de otra ciudad</label>
+    <button type="button" class="pri" id="probar">✨ Ver qué contestaría</button><div id="presp" role="status"></div></div>
+  <details><summary>Reglas fijas (para cambiarlas, pídaselo a Claude)</summary><ul>
+    <li>Trata de «usted», corto y cordial, sin presionar.</li>
+    <li>Precios, plazos, señas, garantías y pagos: solo los que están cargados abajo. Si falta, dice que ya lo confirman.</li>
+    <li>No da datos bancarios ni links que no estén cargados.</li>
+    <li>Termina con una sola pregunta abierta.</li>
+    <li>Invita al local solo si el número es de Córdoba (351). Si no, cuenta que trabajamos con todo el país.</li>
+    <li>Usa el nombre del cliente solo si es claramente un nombre.</li>
+    <li>Precio de anillos: da la promo, manda los modelos y pregunta cómo lo quiere.</li>
+    <li>Nunca envía sola.</li></ul></details>
+  <input type="search" id="sbuscar" placeholder="🔍 Buscar: envío, precio, talle…" aria-label="Buscar en lo que sabe Beatriz" autocomplete="off">
+  <div id="slista"></div><button type="button" class="pri" id="snueva">+ Enseñarle algo nuevo</button></dialog>
 <dialog id="editor" class="vent"><strong>Respuesta rápida</strong>
   <label>Grupo <select id="egrupo"><option>Saludos</option><option>Catálogos</option><option>Talles</option><option>Pagos y envíos</option><option>Otros</option><option>Beatriz</option></select></label>
   <label>Nombre <input id="etitulo" maxlength="60" placeholder="Ej: Catálogo anillos"></label>
@@ -381,16 +401,50 @@ async function guardar(){
   if(mal){$("efallo").textContent="No se pudo guardar. Probá de nuevo.";return}
   const sobran=editando?editando.imagenes.filter(x=>!rutas.includes(x)):[];
   if(sobran.length)await sb.storage.from("chat-fotos").remove(sobran);
-  $("editor").close();abrirRapidas();
+  $("editor").close();alGuardar();
 }
 async function borrar(){
   if(!editando||!confirm("¿Borrar la respuesta «"+editando.titulo+"»? No se puede deshacer."))return;
   const{error}=await sb.from("chat_respuestas").delete().eq("id",editando.id);
   if(error){$("efallo").textContent="No se pudo borrar.";return}
   if(editando.imagenes.length)await sb.storage.from("chat-fotos").remove(editando.imagenes);
-  $("editor").close();abrirRapidas();
+  $("editor").close();alGuardar();
 }
 $("rayo").onclick=$("misresp").onclick=abrirRapidas;
+// ---- Lo que sabe Beatriz (solo administrador) ----
+let sabe=[];
+const llano=t=>t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+function alGuardar(){if($("saber").open)traerSaber();else abrirRapidas()}
+async function traerSaber(){
+  const{data,error}=await sb.from("chat_respuestas").select("id,grupo,titulo,texto,imagenes").order("grupo").order("titulo");
+  if(error){$("slista").replaceChildren(el("p",null,"No se pudo traer. Cierre y vuelva a abrir."));return}
+  sabe=data;pintarSaber();
+}
+function pintarSaber(){
+  const q=llano($("sbuscar").value.trim()),partes=[];let grupo="";
+  for(const x of sabe){
+    if(q&&!llano(x.grupo+" "+x.titulo+" "+x.texto).includes(q))continue;
+    if(x.grupo!=grupo){grupo=x.grupo;partes.push(el("h3",null,grupo))}
+    const t=el("div","tarjeta"),f=el("div","fila");
+    const lapiz=boton("✏️",()=>editar(x),"lapiz");lapiz.setAttribute("aria-label","Editar "+x.titulo);
+    f.append(el("strong",null,x.titulo+(x.imagenes.length?"  🖼️"+x.imagenes.length:"")),lapiz);
+    t.append(f,el("p",null,x.texto||"(solo imágenes)"));partes.push(t)}
+  $("slista").replaceChildren(...(partes.length?partes:[el("p",null,"No hay nada con esa búsqueda.")]));
+}
+async function probar(){
+  const prueba=$("ptxt").value.trim();if(!prueba){$("presp").textContent="Escriba una pregunta.";return}
+  $("probar").disabled=true;$("presp").textContent="Beatriz está pensando…";
+  try{const{data,error}=await sb.functions.invoke("chats-sugerir",{body:{prueba,otra:$("potra").checked}});
+    if(error){const j=await error.context.json().catch(()=>({}));throw new Error(j.error||"No se pudo. Pruebe de nuevo.")}
+    $("presp").textContent=data.texto+(data.flyers?"\n\n🖼️ Adjuntaría las imágenes: "+data.flyers:"");
+  }catch(e){$("presp").textContent=e.message}
+  $("probar").disabled=false;
+}
+$("versaber").onclick=()=>{$("sbuscar").value="";$("saber").showModal();traerSaber()};
+$("scerrar").onclick=()=>$("saber").close();
+$("sbuscar").oninput=pintarSaber;
+$("probar").onclick=probar;
+$("snueva").onclick=()=>{editar(null);$("egrupo").value="Beatriz"};
 $("rcerrar").onclick=()=>$("rapidas").close();
 $("nueva").onclick=()=>editar(null);
 $("ecancelar").onclick=()=>$("editor").close();
@@ -515,7 +569,7 @@ async function cargar(){
 let admin=false; // solo el administrador edita respuestas y le enseña a Beatriz
 function adentro(){document.body.classList.add("dentro");
   sb.rpc("es_admin").then(r=>{admin=r.data===true;document.body.classList.toggle("admin",admin)});cargar();clearInterval(reloj);reloj=setInterval(cargar,10000)}
-async function salir(){despierto=0;cola=[];cadenas.clear();$("rapidas").close();$("editor").close();clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;$("buscar").value="";borradores.clear();fotos.clear();pdfs.clear();if(grab)grab.parar(true);audios.forEach(a=>URL.revokeObjectURL(a.url));audios.clear();sonidos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
+async function salir(){despierto=0;cola=[];cadenas.clear();$("rapidas").close();$("editor").close();$("saber").close();clearInterval(reloj);await sb.auth.signOut();chats=[];sel=null;$("buscar").value="";borradores.clear();fotos.clear();pdfs.clear();if(grab)grab.parar(true);audios.forEach(a=>URL.revokeObjectURL(a.url));audios.clear();sonidos.clear();enlaces.clear();bajados.forEach(x=>x.url&&URL.revokeObjectURL(x.url));bajados.clear();pintado="";$("txt").value="";$("resp").hidden=$("nota").hidden=true;document.body.classList.remove("dentro","ver");$("estado").textContent="";$("lista").replaceChildren();$("msgs").replaceChildren();$("cab").replaceChildren()}
 async function entrar(){
   const pin=$("pin").value.trim();$("error").textContent="Verificando...";
   try{
